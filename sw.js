@@ -10,7 +10,7 @@
  *   • Only successful (res.ok) responses are ever cached — a 500 page or a
  *     captive-portal login must not become the stored app shell.
  */
-const CACHE = 'kabstar-v8';   // v8: page revalidated on every visit   // v7: split into css/ and js/ modules   // v6: Inter web font
+const CACHE = 'kabstar-v10';   // v10: modern and classic designs, one offline copy per page
 
 // Local files the offline experience genuinely needs. addAll() is atomic and
 // its failure REJECTS the install, so a bad install can never wipe the
@@ -18,6 +18,10 @@ const CACHE = 'kabstar-v8';   // v8: page revalidated on every visit   // v7: sp
 const LOCAL_SHELL = [
   './',
   './index.html',
+  './styles.css',
+  './app.js',
+  './design.js',
+  './classic.html',
   './css/tokens.css',
   './css/base.css',
   './css/layout.css',
@@ -62,6 +66,7 @@ const LOCAL_SHELL = [
 // CDN libraries — pre-cache best-effort. A flaky CDN shouldn't block install;
 // anything missed is picked up by the runtime cache-first handler below.
 const CDN_ASSETS = [
+  'https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@600;700&family=Barlow:wght@400;500;600&display=swap',
   'https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap',
   'https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.umd.min.js',
   'https://cdn.jsdelivr.net/npm/hammerjs@2.0.8/hammer.min.js',
@@ -122,14 +127,17 @@ self.addEventListener('fetch', (e) => {
       ? fetch(req.url, { cache: 'no-cache', credentials: 'same-origin' })
           .then((res) => (res.redirected ? fetch(req) : res))
       : fetch(new Request(req, { cache: 'no-cache' }));
+    // One saved copy per page, whatever its ?station=... says, so offline never
+    // reopens an older copy left under another address.
+    const key = (req.mode === 'navigate') ? url.origin + url.pathname : req;
     e.respondWith(
       netFetch.then((res) => {
         if (res.ok) {   // don't let an error page replace the offline shell
           const copy = res.clone();
-          caches.open(CACHE).then((c) => c.put(req, copy));
+          caches.open(CACHE).then((c) => c.put(key, copy));
         }
         return res;
-      }).catch(() => caches.match(req).then((m) => m || caches.match('./index.html')))
+      }).catch(() => caches.match(key).then((m) => m || caches.match('./index.html')))
     );
     return;
   }

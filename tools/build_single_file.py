@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """
-Build a one-file copy of the dashboard for easy sharing.
+Build a one-file copy of the classic dashboard for easy sharing.
 
-Inlines every stylesheet in css/ and every script in js/ into index.html and
+Inlines every stylesheet in css/ and every script in js/ into classic.html and
 embeds the home-screen icon, so the result is a single .html file that can be
 sent to a phone, put on any web host or opened straight from a download
 (double-clicking works, unlike the split version, which needs a local server).
@@ -48,7 +48,7 @@ def read(name, mode='r'):
 def replace_once(text, pattern, repl, what):
     new, n = re.subn(pattern, lambda m: repl, text, count=1)
     if n != 1:
-        sys.exit(f'build_single_file: could not find the {what} in index.html')
+        sys.exit(f'build_single_file: could not find the {what} in classic.html')
     return new
 
 
@@ -78,12 +78,15 @@ def main():
     ROOT = a.root
     a.out = a.out or os.path.join(ROOT, 'KAB-STAR-dashboard.html')
 
-    html = read('index.html')
+    html = read('classic.html')
+    # The switch to the modern design needs the other page beside it.
+    html = html.replace('  <script src="design.js"></script>\n', '')
+    html = re.sub(r'[ \t]*<button type="button"[^>]*data-design=.*?</button>\n', '', html, flags=re.S)
 
     # Styles: the <link>s to css/*.css, in the page's own order.
     css_files = re.findall(r'<link rel="stylesheet" href="(css/[^"]+\.css)">', html)
     if not css_files:
-        sys.exit('build_single_file: no css/*.css links found in index.html')
+        sys.exit('build_single_file: no css/*.css links found in classic.html')
     css = '\n'.join(f'/* ── {f} ── */\n' + read(f) for f in css_files).replace('</style', '<\\/style')
     html = re.sub(r'(?:[ \t]*<link rel="stylesheet" href="css/[^"]+\.css">\n)+',
                   lambda m: '<style>\n' + css + '\n</style>\n', html, count=1)
@@ -106,7 +109,7 @@ def main():
     html = replace_once(html, r'\s*<link rel="manifest" href="manifest\.webmanifest"\s*/?>', '', 'manifest link')
 
     # Nothing may still point at a file that isn't in the single copy.
-    for local in ('css/', 'js/', 'sw.js', 'manifest.webmanifest', 'apple-touch-icon.png'):
+    for local in ('css/', 'design.js', 'js/', 'sw.js', 'manifest.webmanifest', 'apple-touch-icon.png'):
         if re.search(r'(src|href)="' + re.escape(local), html):
             sys.exit(f'build_single_file: {local} is still referenced')
 

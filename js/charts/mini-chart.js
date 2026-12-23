@@ -5,18 +5,16 @@ import { CHART_FONT } from '../config.js';
 
 export function renderMiniChart(labels, values) {
   const ctx = document.getElementById('miniChart').getContext('2d');
-  const last36 = values.slice(-36);
-  const lastLbls = labels.slice(-36);
 
   // Ignore null gaps: Math.min(null, ...) coerces null to 0 and pins the
   // y-axis to zero for data that actually sits around ~4 m.
-  const valid = last36.filter(v => v !== null && !isNaN(v));
+  const valid = values.filter(v => v !== null && !isNaN(v));
   const minV = valid.length ? Math.min(...valid) : 0;
   const maxV = valid.length ? Math.max(...valid) : 1;
 
   if (state.miniChart) {
-    state.miniChart.data.labels = lastLbls;
-    state.miniChart.data.datasets[0].data = last36;
+    state.miniChart.data.labels = labels;
+    state.miniChart.data.datasets[0].data = values;
     // The axis bounds were fixed at creation — rescale them for the new data.
     state.miniChart.options.scales.y.min = minV - 0.1;
     state.miniChart.options.scales.y.max = maxV + 0.1;
@@ -27,9 +25,9 @@ export function renderMiniChart(labels, values) {
   state.miniChart = new Chart(ctx, {
     type: 'line',
     data: {
-      labels: lastLbls,
+      labels: labels,
       datasets: [{
-        data: last36,
+        data: values,
         borderColor: '#2980b9',
         borderWidth: 2,
         pointRadius: 0,

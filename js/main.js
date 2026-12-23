@@ -4,7 +4,7 @@
 import { state } from './state.js';
 import { DASHBOARD_NORMAL_REFRESH_MS, DASHBOARD_OFFLINE_REFRESH_MS, DASHBOARD_STALE_REFRESH_MS, DASHBOARD_SURVEY_REFRESH_MS, GAS_API_URL, STATIONS } from './config.js';
 import { applyLang, toggleLang } from './i18n.js';
-import { loadData, loadFullHistory } from './data/fetch.js';
+import { loadData, loadFullHistory, pollFailed } from './data/fetch.js';
 import { ensureLongData, windowNeedsLong } from './data/long-history.js';
 import { setupAnomalyToggle } from './charts/main-chart.js';
 import { setupZoomOutButton } from './charts/drag-select.js';
@@ -58,6 +58,7 @@ async function init() {
     const st = (STATIONS[0] && STATIONS[0].isIoT) ? STATIONS[0].sysStatus : 'active';
     const delay    = usingApi
       ? (state.stationMeta.survey_mode ? DASHBOARD_SURVEY_REFRESH_MS
+         : pollFailed              ? apiRefreshMs
          : st === 'offline'        ? DASHBOARD_OFFLINE_REFRESH_MS
          : st === 'warning'        ? DASHBOARD_STALE_REFRESH_MS
          : apiRefreshMs)

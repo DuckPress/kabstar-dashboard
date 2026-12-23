@@ -32,20 +32,19 @@ function xPixelToDataIndex(px) {
   if (!meta || !meta.data.length) return null;
   // Clamp to chart area
   const clamped = Math.max(ca.left, Math.min(ca.right, px));
-  // Binary-search for closest point
+  // Compare on the time axis, not drawn positions: those still move while the chart animates.
+  const at = state.mainChart.scales.x.getValueForPixel(clamped);
   let closest = 0;
   let minDist = Infinity;
-  meta.data.forEach((pt, i) => {
-    const d = Math.abs(pt.x - clamped);
+  state.mainChart.data.datasets[0].data.forEach((p, i) => {
+    const d = Math.abs(p.x - at);
     if (d < minDist) { minDist = d; closest = i; }
   });
   return closest;
 }
 
 function getCanvasRelativeX(canvas, clientX) {
-  const rect = canvas.getBoundingClientRect();
-  const scaleX = canvas.width / rect.width;
-  return (clientX - rect.left) * scaleX;
+  return clientX - canvas.getBoundingClientRect().left;   // CSS px, as Chart.js uses
 }
 
 function showOverlay(x1, x2) {
@@ -54,11 +53,8 @@ function showOverlay(x1, x2) {
   const ca = state.mainChart.chartArea;
   const left  = Math.min(x1, x2);
   const right = Math.max(x1, x2);
-  // Convert canvas px → CSS px (canvas may be scaled)
-  const canvas = document.getElementById('mainChart');
-  const scaleX = canvas.getBoundingClientRect().width / canvas.width;
-  overlay.style.left    = (left  * scaleX) + 'px';
-  overlay.style.width   = ((right - left) * scaleX) + 'px';
+  overlay.style.left    = left + 'px';
+  overlay.style.width   = (right - left) + 'px';
   overlay.style.display = 'block';
 }
 

@@ -190,7 +190,7 @@ export function renderMainChart(labels, values, mean, prediction, timestamps, us
     state.mainChart.options.scales.y.max = yRange.max;
     state.mainChart.options.plugins.annotation = { annotations };
     const avgEl = document.getElementById('chart-avg-display');
-    if (avgEl) avgEl.textContent = T('avgNow', { v: computedAvg.toFixed(3) });
+    if (avgEl) avgEl.textContent = validVals.length ? T('avgNow', { v: computedAvg.toFixed(3) }) : '—';
     // Default update mode, NOT 'active': 'active' is Chart.js's hover
     // transition and resolves every point with its hover style if a refresh
     // lands while the cursor is on the chart.
@@ -329,7 +329,7 @@ export function renderMainChart(labels, values, mean, prediction, timestamps, us
 
   // Update avg display after chart creation
   const avgEl = document.getElementById('chart-avg-display');
-  if (avgEl) avgEl.textContent = T('avgNow', { v: computedAvg.toFixed(3) });
+  if (avgEl) avgEl.textContent = validVals.length ? T('avgNow', { v: computedAvg.toFixed(3) }) : '—';
 
   // Attach drag-select brush after chart is ready
   attachDragSelect();

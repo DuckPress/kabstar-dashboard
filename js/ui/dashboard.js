@@ -16,7 +16,8 @@ import { renderTideEvents } from './tide-events.js';
 import { updateSensorCards } from './cards.js';
 import { fmtAge } from './connectivity.js';
 import { updateStationMap } from './map.js';
-import { updateWindowSpan } from './time-window.js';
+import { fmtTsLong, updateWindowSpan } from './time-window.js';
+import { mytMs } from '../charts/theme.js';
 import { calendarSetData } from './calendar.js';
 
 /* ═══════════════════════════════════════════════════
@@ -27,7 +28,7 @@ export function updateDashboard(idx) {
   const d = state.allData[idx];
   const { labels: rawLabels, values: rawValues } = d;
 
-  if (!rawValues || rawValues.length === 0) return;
+  if (!rawValues) return;   // an empty series still renders, so old values are cleared
 
   // Show connectivity panel only for the real IoT station (index 0)
   const connPanel = document.getElementById('conn-panel');
@@ -75,14 +76,16 @@ export function updateDashboard(idx) {
   updateWindowSpan(filtTimestamps, shownPts, csIsLong ? cs.aggS : 0);
   if (idx === state.activeStation) maybeLoadLong();
 
-  // ── KPI cards use filtered slice ───────────────────────────────────────────
+  // ── KPI cards describe NOW: the 24 h up to the newest reading ───────────────────────────────────────────
   // The real IoT station (index 0) can have null gaps in its readings — including
   // a null as the most-recent point (sensor dropout). Derive "current" and stats
   // from the valid (non-null) values only; otherwise current.toFixed() below throws
   // and aborts updateDashboard *before* the chart renders, blanking the graph.
-  // A long (10-minute-mean) view still describes NOW from the raw readings.
-  const kpiValues = csIsLong ? rawValues : values;
-  const kpiTs     = csIsLong ? rawTimestamps : filtTimestamps;
+  // Never the chart window: zooming into the past must not change "current".
+  const kpiFrom   = mytMs(rawTimestamps[rawTimestamps.length - 1]) - 24 * 3600000;
+  const inKpi     = (_, i) => isNaN(kpiFrom) || mytMs(rawTimestamps[i]) >= kpiFrom;   // no usable times: keep all
+  const kpiValues = rawValues.filter(inKpi);
+  const kpiTs     = rawTimestamps.filter(inKpi);
   const validValues = kpiValues.filter(v => v !== null && !isNaN(v));
   const current = validValues.length ? validValues[validValues.length - 1] : null;
   const tideInfo = getTideStatus(kpiValues, kpiTs);
@@ -125,6 +128,10 @@ export function updateDashboard(idx) {
   if (current !== null) {
     document.getElementById('card-level').innerHTML = `${current.toFixed(3)}<span class="metric-unit">m</span>`;
     document.getElementById('card-level-sub').textContent = T('levelSub', { mm: (current * 1000).toFixed(0), avg: computedAvg.toFixed(3) });
+    // The node can keep sending while its radar fails: say when this level was measured.
+    let li = kpiValues.length - 1; while (li >= 0 && (kpiValues[li] === null || isNaN(kpiValues[li]))) li--;
+    if (mytMs(rawTimestamps[rawTimestamps.length - 1]) - mytMs(kpiTs[li]) > 15 * 60000)
+      document.getElementById('card-level-sub').textContent = T('levelOld', { when: fmtTsLong(kpiTs[li]) });
   } else {
     document.getElementById('card-level').innerHTML = `—<span class="metric-unit">m</span>`;
     document.getElementById('card-level-sub').textContent = T('levelWait');
@@ -134,7 +141,7 @@ export function updateDashboard(idx) {
   pill.innerHTML = `<span class="status-pill ${tideInfo.cls}">${tideInfo.label}</span>`;
   document.getElementById('card-status-sub').textContent = tideInfo.status === 'rising' ? T('subRising') : tideInfo.status === 'falling' ? T('subFalling') : tideInfo.status === 'high' ? T('subHigh') : T('subLow');
 
-  document.getElementById('card-trend').innerHTML = `${rate > 0 ? '+' : ''}${rate}<span class="metric-unit">mm/min</span>`;
+  document.getElementById('card-trend').innerHTML = `${current === null ? '—' : (rate > 0 ? '+' : '') + rate}<span class="metric-unit">mm/min</span>`;
   document.getElementById('card-trend-sub').textContent = rate > 0 ? T('rateUp') : rate < 0 ? T('rateDown') : T('rateNone');
 
   // ── Suhu Terkini & Kelembapan Terkini KPI cards ──────────────────────────
@@ -212,12 +219,17 @@ export function updateDashboard(idx) {
     cardTimeBase.toLocaleDateString(T('locale'), { weekday: 'short', day: 'numeric', month: 'short' }) +
     (idx === 0 && s.isIoT && s._lastSeenMs ? T('updatedSrc') : '');
 
-  // Station info (uses raw stats) — exclude null gaps so min/amplitude aren't
+  if (isReal && !s._lastSeenMs) {   // nothing received: never show the current time as an update
+    document.getElementById('card-updated').textContent = '—';
+    document.getElementById('card-updated-sub').textContent = '';
+  }
+
+  // Station info: the same 24 hours as the cards above, as the labels say — exclude null gaps so min/amplitude aren't
   // dragged to 0 by the real station's missing readings.
   // Outlier-rejected: a single handling spike used to become the
   // station's "highest level" and a fake metre of amplitude.
-  const rawMask  = robustInlierMask(rawValues, 6, TIDE_MIN_RANGE_M);
-  const rawValid = rawValues.filter((v, i) => rawMask[i]);
+  const rawMask  = robustInlierMask(kpiValues, 6, TIDE_MIN_RANGE_M);
+  const rawValid = kpiValues.filter((v, i) => rawMask[i]);
   const rawMax = rawValid.length ? Math.max(...rawValid) : null;
   const rawMin = rawValid.length ? Math.min(...rawValid) : null;
   document.getElementById('info-id').textContent  = s.id;
@@ -235,12 +247,14 @@ export function updateDashboard(idx) {
   const fit = harmonicFit(values, filtTimestamps);
   renderMainChart(labels, values, s.mean, fit ? fit.pred : null, filtTimestamps,
                   alignToFilter(cs.usValues || [], csLabels, csTimestamps.length ? csTimestamps : csLabels, capPts));
-  renderMiniChart(rawLabels, rawValues);  // mini chart always shows last 6h of full data
+  const in6h = (_, i) => isNaN(kpiFrom) || mytMs(rawTimestamps[i]) >= kpiFrom + 18 * 3600000;   // the newest 6 of the 24 hours
+  renderMiniChart(rawLabels.filter(in6h), rawValues.filter(in6h));
   renderTideEvents(values, filtTimestamps, labels);
 
   // Update chart date-range subtitle (coverage of the series on the chart)
   const rangeEl = document.getElementById('chart-date-range');
   const covTs = csIsLong ? csTimestamps : rawTimestamps;
+  if (rangeEl && !covTs.length) rangeEl.textContent = '—';
   if (rangeEl && covTs.length) {
     const first = covTs[0];
     const last  = covTs[covTs.length - 1];

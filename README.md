@@ -1,4 +1,4 @@
-# KAB STAR dashboard
+# Tide gauge dashboard
 
 A web page that shows the tide gauge's readings live: water level, temperature, humidity and the two distance sensors. It also shows nine simulated demo stations, so the page has something to compare against. The data comes from a Google Sheet through a Google Apps Script web app; the page itself stores nothing.
 
@@ -6,9 +6,20 @@ It is plain HTML, CSS and JavaScript: no framework, no build step, no `npm insta
 
 **Live version:** https://duckpress.github.io/kabstar-dashboard/
 
+## Two designs
+
+Visitors can switch between two designs, and the browser remembers the choice (`design.js`):
+
+| Design | Files |
+|---|---|
+| **Modern** (shown first) | `index.html`, `app.js`, `styles.css` |
+| **Classic** (KAB STAR) | `classic.html`, everything in `css/` and `js/` |
+
+Add `?design=modern` or `?design=classic` to a link to choose one. Both read the same Sheet and must show the same figures: **a change to a calculation has to be made in both** `app.js` and the matching file in `js/`.
+
 ## Running it
 
-The scripts are ES modules, and browsers will not load modules from a file opened by double-clicking (`file://`). Serve the folder instead:
+The classic design's scripts are ES modules, and browsers will not load modules from a file opened by double-clicking (`file://`). Serve the folder instead:
 
 ```
 python -m http.server 8765
@@ -18,10 +29,10 @@ then open http://localhost:8765.
 
 To share it as one file that does open with a double-click, build `KAB-STAR-dashboard.html` (see [Making the one-file copy](#making-the-one-file-copy)).
 
-## How it fits together
+## How the classic design fits together
 
 ```
-index.html            the page structure (no logic, no inline styles)
+classic.html          the page structure (no logic, no inline styles)
   ├─ css/*.css        how it looks, loaded in order: general → specific
   └─ js/main.js       start-up; imports everything else in js/
        │
@@ -41,7 +52,7 @@ Every refresh follows the same path:
 
 ## Files
 
-### css/ (loaded in this order; later files win when two rules clash)
+### css/ (classic design; loaded in this order; later files win when two rules clash)
 
 | File | What it styles |
 |---|---|
@@ -55,7 +66,7 @@ Every refresh follows the same path:
 | `map.css` | The station maps and their markers and pop-ups. |
 | `responsive.css` | Tablet and phone adjustments (last, so they override the desktop styles). |
 
-### js/
+### js/ (classic design)
 
 | File | What it does |
 |---|---|
@@ -96,17 +107,20 @@ Every refresh follows the same path:
 
 | File | Purpose |
 |---|---|
-| `sw.js` | Service worker: caches the page and libraries so it still opens offline. Bump `CACHE` when you add, rename or remove a file, and list it in `LOCAL_SHELL`. |
+| `design.js` | Opens the design the visitor chose and wires the switch buttons. |
+| `sw.js` | Service worker: caches both designs and the libraries so it still opens offline. Bump `CACHE` when you add, rename or remove a file, and list it in `LOCAL_SHELL`. |
 | `manifest.webmanifest`, `apple-touch-icon.png` | "Add to Home Screen" name and icon. |
-| `KAB-STAR-dashboard.html` | The one-file copy: double-click it to see the dashboard without a server (generated; don't edit by hand). |
+| `KAB-STAR-dashboard.html` | The one-file copy of the classic design: double-click it to see the dashboard without a server (generated; don't edit by hand). |
 | `tools/build_single_file.py` | Rebuilds the one-file copy from `css/` and `js/` (Python 3, no extra packages). |
 
-## Common changes
+## Common changes to the classic design
 
-- **Text on the page:** edit both languages in the `I18N` table in `js/i18n.js`. In `index.html`, a static label carries `data-i18n="key"`; in the scripts, use `T('key')`. Never type Malay or English straight into the HTML or JS.
+For the modern design, all text is in the `I18N` table in `app.js`, and the colours are at the top of `styles.css` and in `chartTheme()` in `app.js`.
+
+- **Text on the page:** edit both languages in the `I18N` table in `js/i18n.js`. In `classic.html`, a static label carries `data-i18n="key"`; in the scripts, use `T('key')`. Never type Malay or English straight into the HTML or JS.
 - **A colour:** `css/tokens.css` for theme colours. The chart line colours are in `js/charts/theme.js` (Chart.js cannot read CSS variables).
 - **Refresh rate or the Apps Script address:** `js/config.js`.
-- **A new button:** add it to `index.html`, then wire it in the `setup…()` function of the file it belongs to; `main.js` calls each `setup…()` once at start-up.
+- **A new button:** add it to `classic.html`, then wire it in the `setup…()` function of the file it belongs to; `main.js` calls each `setup…()` once at start-up.
 
 ## Making the one-file copy
 
@@ -118,4 +132,4 @@ It inlines every stylesheet and script into `KAB-STAR-dashboard.html`, placing e
 
 ## Libraries (loaded from the jsDelivr CDN)
 
-Chart.js 4.4 with the zoom and annotation plugins, Hammer.js (touch gestures), Leaflet 1.9 (maps), and the Inter font from Google Fonts.
+Chart.js 4.4 with the zoom and annotation plugins, Hammer.js (touch gestures), Leaflet 1.9 (maps), and the Barlow (modern) and Inter (classic) fonts from Google Fonts.

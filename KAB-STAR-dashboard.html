@@ -2249,6 +2249,10 @@ html, body {
   .conn-stat-value { overflow-wrap: anywhere; }
 }
 
+/* ─── Switch to the modern design: top bar on wide screens, side menu always ─── */
+.design-btn-side { margin-bottom: 12px; }
+@media (max-width: 1100px) { .design-btn { display: none; } }
+
 </style>
 </head>
 <body>
@@ -2930,6 +2934,93 @@ const STATIONS = [
   { id: "MY-STN-010", name: "Stesen 10: Miri",           location: "Miri, Sarawak",                 lat: 4.4006, lng: 113.9769, type: "Simulasi",        isIoT: false, phase: 3.6,  amp: 1.00, mean: 1.68, sysStatus: "active",  errorCode: null        },
 ];
 
+/* ── js/charts/theme.js ── */
+/* Shared chart look: colours for light and dark mode, and the time axis
+   (tick spacing and labels in Malaysia time). */
+
+
+/** Colours the charts use for the current light/dark theme. */
+function chartTheme() {
+  const dark = document.documentElement.getAttribute('data-theme') === 'dark';
+  return dark
+    ? { line: '#6f9bff', fillTop: 'rgba(111,155,255,0.22)', fillBot: 'rgba(111,155,255,0.02)',
+        grid: 'rgba(255,255,255,0.06)', tick: '#959ec0', us: 'rgba(170,178,204,0.85)',
+        usSolid: '#aab2cc', usFillTop: 'rgba(170,178,204,0.22)', usFillBot: 'rgba(170,178,204,0.02)' }
+    : { line: '#1e4096', fillTop: 'rgba(30,64,150,0.18)', fillBot: 'rgba(30,64,150,0.01)',
+        grid: 'rgba(0,0,0,0.05)', tick: '#6b748f', us: 'rgba(107,116,143,0.80)',
+        usSolid: '#6b748f', usFillTop: 'rgba(107,116,143,0.20)', usFillBot: 'rgba(107,116,143,0.01)' };
+}
+
+/** Epoch ms of a Malaysia-local "YYYY-MM-DDTHH:mm[:ss]" stamp, NaN if unusable. */
+function mytMs(ts) {
+  if (!ts || ts.length < 16) return NaN;
+  return Date.parse(ts.slice(0, 16) + ':' + (ts.length >= 19 ? ts.slice(17, 19) : '00') + '+08:00');
+}
+
+// Tick spacing for a time axis: the first step giving at most `maxTicks` ticks.
+const TIME_STEPS_MS = [1, 2, 5, 10, 15, 30, 60, 120, 180, 360, 720, 1440, 2880, 10080]
+  .map(m => m * 60000);
+function timeTickStep(spanMs, maxTicks) {
+  return TIME_STEPS_MS.find(s => spanMs / s <= maxTicks) || TIME_STEPS_MS[TIME_STEPS_MS.length - 1];
+}
+
+/** Axis label for an instant, in Malaysia time, sized to the window span. */
+function fmtAxisTime(ms, spanMs) {
+  const d  = new Date(ms + MYT_OFFSET_MS);
+  const p  = n => String(n).padStart(2, '0');
+  const hm = p(d.getUTCHours()) + ':' + p(d.getUTCMinutes());
+  const dm = p(d.getUTCDate()) + '/' + p(d.getUTCMonth() + 1);
+  if (spanMs > 3 * 86400000) return dm;
+  if (spanMs > 18 * 3600000) return [hm, dm];
+  return hm;
+}
+
+/**
+ * Linear x-axis config that reads as a time axis: ticks on round Malaysia-time
+ * boundaries (built in afterBuildTicks), labelled by fmtAxisTime. With xs = null
+ * (no usable timestamps) it falls back to the point index and its label.
+ */
+function timeAxisX(xs, labels, theme) {
+  const timed = !!xs;
+  const min = timed ? xs[0] : 0;
+  const max = timed ? xs[xs.length - 1] : Math.max(0, labels.length - 1);
+  const span = Math.max(1, max - min);
+  const maxTicks = window.innerWidth < 600 ? 5 : 10;
+  return {
+    type: 'linear',
+    min, max,
+    grid: { color: theme.grid, drawBorder: false },
+    afterBuildTicks: (axis) => {
+      if (!timed) return;
+      const step = timeTickStep(span, maxTicks);
+      const off  = MYT_OFFSET_MS;
+      const ticks = [];
+      for (let t = Math.ceil((min + off) / step) * step - off; t <= max; t += step) ticks.push({ value: t });
+      axis.ticks = ticks;
+    },
+    ticks: {
+      color: theme.tick,
+      font: { size: 10, family: CHART_FONT },
+      maxRotation: 0,
+      autoSkip: !timed,
+      maxTicksLimit: maxTicks,
+      callback: (v) => timed ? fmtAxisTime(v, span) : (labels[Math.round(v)] || ''),
+    },
+  };
+}
+
+/**
+ * Lines break across real outages: consecutive points farther apart than this
+ * are not joined. 3x the typical interval, never under 10 minutes.
+ */
+function gapSpanMs(xs) {
+  if (!xs || xs.length < 3) return 10 * 60000;
+  const d = [];
+  for (let i = 1; i < xs.length; i++) d.push(xs[i] - xs[i - 1]);
+  d.sort((a, b) => a - b);
+  return Math.max(10 * 60000, 3 * d[Math.floor(d.length / 2)]);
+}
+
 /* ── js/ui/connectivity.js ── */
 /* The live / stale / offline badge and the connection panel (last reading,
    signal strength, battery, data quality). */
@@ -2944,7 +3035,7 @@ const STATIONS = [
 
 // Thresholds (ms)
 const CONN_STALE_MS   = 15 * 60 * 1000;   // 15 min → warning (~15 missed 60 s readings)
-const CONN_OFFLINE_MS = 60 * 60 * 1000;   // 60 min → offline
+const CONN_OFFLINE_FACTOR = 4;           // offline after this many times the stale limit (60 min at least)
 
 /**
  * Call this after every API fetch (or failed fetch) to update both:
@@ -3066,8 +3157,15 @@ function updateConnectivityPanel(readings) {
   const ageMins = Math.floor(ageMs / 60000);
   const ageSecs = Math.floor((ageMs % 60000) / 1000);
 
+  // The reading interval is set in the Config sheet (up to 1 h), so judge
+  // lateness against the spacing of the latest readings.
+  const times = readings.map(r => r.timestamp ? new Date(r.timestamp).getTime() : 0)
+    .filter(t => t > 0).sort((a, b) => a - b).slice(-10);
+  const gapMs   = gapSpanMs(times);
+  const staleMs = Math.max(CONN_STALE_MS, gapMs);
+
   // Freshness bar: 0% = just posted, 100% = 15 min+ ago
-  const barPct = Math.min(100, Math.round(ageMs / CONN_STALE_MS * 100));
+  const barPct = Math.min(100, Math.round(ageMs / staleMs * 100));
 
   // Format last-post time
   const lastDate = new Date(latestMs);
@@ -3080,10 +3178,10 @@ function updateConnectivityPanel(readings) {
 
   // Determine status
   let status, errCode;
-  if (ageMs > CONN_OFFLINE_MS) {
+  if (ageMs > CONN_OFFLINE_FACTOR * staleMs) {
     status  = 'offline';
     errCode = null;
-  } else if (ageMs > CONN_STALE_MS) {
+  } else if (ageMs > staleMs) {
     status  = 'warning';
     errCode = 'ERR-0x31';
   } else {
@@ -3140,7 +3238,7 @@ function updateConnectivityPanel(readings) {
         : null;
       let gapCount = 0;
       for (let i = 1; i < recent.length; i++) {
-        if (recent[i].t - recent[i - 1].t > 10 * 60 * 1000) gapCount++;
+        if (recent[i].t - recent[i - 1].t > gapMs) gapCount++;
       }
       const sds   = recent.map(r => r.sd).filter(v => v !== null && v !== undefined && !isNaN(v));
       const maxSd = sds.length ? Math.max(...sds) : null;
@@ -4357,93 +4455,6 @@ function lttbIndices(values, target) {
   return Array.from(new Set(out)).sort((x, y) => x - y);
 }
 
-/* ── js/charts/theme.js ── */
-/* Shared chart look: colours for light and dark mode, and the time axis
-   (tick spacing and labels in Malaysia time). */
-
-
-/** Colours the charts use for the current light/dark theme. */
-function chartTheme() {
-  const dark = document.documentElement.getAttribute('data-theme') === 'dark';
-  return dark
-    ? { line: '#6f9bff', fillTop: 'rgba(111,155,255,0.22)', fillBot: 'rgba(111,155,255,0.02)',
-        grid: 'rgba(255,255,255,0.06)', tick: '#959ec0', us: 'rgba(170,178,204,0.85)',
-        usSolid: '#aab2cc', usFillTop: 'rgba(170,178,204,0.22)', usFillBot: 'rgba(170,178,204,0.02)' }
-    : { line: '#1e4096', fillTop: 'rgba(30,64,150,0.18)', fillBot: 'rgba(30,64,150,0.01)',
-        grid: 'rgba(0,0,0,0.05)', tick: '#6b748f', us: 'rgba(107,116,143,0.80)',
-        usSolid: '#6b748f', usFillTop: 'rgba(107,116,143,0.20)', usFillBot: 'rgba(107,116,143,0.01)' };
-}
-
-/** Epoch ms of a Malaysia-local "YYYY-MM-DDTHH:mm[:ss]" stamp, NaN if unusable. */
-function mytMs(ts) {
-  if (!ts || ts.length < 16) return NaN;
-  return Date.parse(ts.slice(0, 16) + ':' + (ts.length >= 19 ? ts.slice(17, 19) : '00') + '+08:00');
-}
-
-// Tick spacing for a time axis: the first step giving at most `maxTicks` ticks.
-const TIME_STEPS_MS = [1, 2, 5, 10, 15, 30, 60, 120, 180, 360, 720, 1440, 2880, 10080]
-  .map(m => m * 60000);
-function timeTickStep(spanMs, maxTicks) {
-  return TIME_STEPS_MS.find(s => spanMs / s <= maxTicks) || TIME_STEPS_MS[TIME_STEPS_MS.length - 1];
-}
-
-/** Axis label for an instant, in Malaysia time, sized to the window span. */
-function fmtAxisTime(ms, spanMs) {
-  const d  = new Date(ms + MYT_OFFSET_MS);
-  const p  = n => String(n).padStart(2, '0');
-  const hm = p(d.getUTCHours()) + ':' + p(d.getUTCMinutes());
-  const dm = p(d.getUTCDate()) + '/' + p(d.getUTCMonth() + 1);
-  if (spanMs > 3 * 86400000) return dm;
-  if (spanMs > 18 * 3600000) return [hm, dm];
-  return hm;
-}
-
-/**
- * Linear x-axis config that reads as a time axis: ticks on round Malaysia-time
- * boundaries (built in afterBuildTicks), labelled by fmtAxisTime. With xs = null
- * (no usable timestamps) it falls back to the point index and its label.
- */
-function timeAxisX(xs, labels, theme) {
-  const timed = !!xs;
-  const min = timed ? xs[0] : 0;
-  const max = timed ? xs[xs.length - 1] : Math.max(0, labels.length - 1);
-  const span = Math.max(1, max - min);
-  const maxTicks = window.innerWidth < 600 ? 5 : 10;
-  return {
-    type: 'linear',
-    min, max,
-    grid: { color: theme.grid, drawBorder: false },
-    afterBuildTicks: (axis) => {
-      if (!timed) return;
-      const step = timeTickStep(span, maxTicks);
-      const off  = MYT_OFFSET_MS;
-      const ticks = [];
-      for (let t = Math.ceil((min + off) / step) * step - off; t <= max; t += step) ticks.push({ value: t });
-      axis.ticks = ticks;
-    },
-    ticks: {
-      color: theme.tick,
-      font: { size: 10, family: CHART_FONT },
-      maxRotation: 0,
-      autoSkip: !timed,
-      maxTicksLimit: maxTicks,
-      callback: (v) => timed ? fmtAxisTime(v, span) : (labels[Math.round(v)] || ''),
-    },
-  };
-}
-
-/**
- * Lines break across real outages: consecutive points farther apart than this
- * are not joined. 3x the typical interval, never under 10 minutes.
- */
-function gapSpanMs(xs) {
-  if (!xs || xs.length < 3) return 10 * 60000;
-  const d = [];
-  for (let i = 1; i < xs.length; i++) d.push(xs[i] - xs[i - 1]);
-  d.sort((a, b) => a - b);
-  return Math.max(10 * 60000, 3 * d[Math.floor(d.length / 2)]);
-}
-
 /* ── js/charts/drag-select.js ── */
 /* Drag across the main chart to zoom into that span; shows the selection
    statistics bar and the zoom-out button. */
@@ -4476,20 +4487,19 @@ function xPixelToDataIndex(px) {
   if (!meta || !meta.data.length) return null;
   // Clamp to chart area
   const clamped = Math.max(ca.left, Math.min(ca.right, px));
-  // Binary-search for closest point
+  // Compare on the time axis, not drawn positions: those still move while the chart animates.
+  const at = state.mainChart.scales.x.getValueForPixel(clamped);
   let closest = 0;
   let minDist = Infinity;
-  meta.data.forEach((pt, i) => {
-    const d = Math.abs(pt.x - clamped);
+  state.mainChart.data.datasets[0].data.forEach((p, i) => {
+    const d = Math.abs(p.x - at);
     if (d < minDist) { minDist = d; closest = i; }
   });
   return closest;
 }
 
 function getCanvasRelativeX(canvas, clientX) {
-  const rect = canvas.getBoundingClientRect();
-  const scaleX = canvas.width / rect.width;
-  return (clientX - rect.left) * scaleX;
+  return clientX - canvas.getBoundingClientRect().left;   // CSS px, as Chart.js uses
 }
 
 function showOverlay(x1, x2) {
@@ -4498,11 +4508,8 @@ function showOverlay(x1, x2) {
   const ca = state.mainChart.chartArea;
   const left  = Math.min(x1, x2);
   const right = Math.max(x1, x2);
-  // Convert canvas px → CSS px (canvas may be scaled)
-  const canvas = document.getElementById('mainChart');
-  const scaleX = canvas.getBoundingClientRect().width / canvas.width;
-  overlay.style.left    = (left  * scaleX) + 'px';
-  overlay.style.width   = ((right - left) * scaleX) + 'px';
+  overlay.style.left    = left + 'px';
+  overlay.style.width   = (right - left) + 'px';
   overlay.style.display = 'block';
 }
 
@@ -4898,7 +4905,7 @@ function renderMainChart(labels, values, mean, prediction, timestamps, usValues)
     state.mainChart.options.scales.y.max = yRange.max;
     state.mainChart.options.plugins.annotation = { annotations };
     const avgEl = document.getElementById('chart-avg-display');
-    if (avgEl) avgEl.textContent = T('avgNow', { v: computedAvg.toFixed(3) });
+    if (avgEl) avgEl.textContent = validVals.length ? T('avgNow', { v: computedAvg.toFixed(3) }) : '—';
     // Default update mode, NOT 'active': 'active' is Chart.js's hover
     // transition and resolves every point with its hover style if a refresh
     // lands while the cursor is on the chart.
@@ -5037,7 +5044,7 @@ function renderMainChart(labels, values, mean, prediction, timestamps, usValues)
 
   // Update avg display after chart creation
   const avgEl = document.getElementById('chart-avg-display');
-  if (avgEl) avgEl.textContent = T('avgNow', { v: computedAvg.toFixed(3) });
+  if (avgEl) avgEl.textContent = validVals.length ? T('avgNow', { v: computedAvg.toFixed(3) }) : '—';
 
   // Attach drag-select brush after chart is ready
   attachDragSelect();
@@ -5075,18 +5082,16 @@ function setupAnomalyToggle() {
 
 function renderMiniChart(labels, values) {
   const ctx = document.getElementById('miniChart').getContext('2d');
-  const last36 = values.slice(-36);
-  const lastLbls = labels.slice(-36);
 
   // Ignore null gaps: Math.min(null, ...) coerces null to 0 and pins the
   // y-axis to zero for data that actually sits around ~4 m.
-  const valid = last36.filter(v => v !== null && !isNaN(v));
+  const valid = values.filter(v => v !== null && !isNaN(v));
   const minV = valid.length ? Math.min(...valid) : 0;
   const maxV = valid.length ? Math.max(...valid) : 1;
 
   if (state.miniChart) {
-    state.miniChart.data.labels = lastLbls;
-    state.miniChart.data.datasets[0].data = last36;
+    state.miniChart.data.labels = labels;
+    state.miniChart.data.datasets[0].data = values;
     // The axis bounds were fixed at creation — rescale them for the new data.
     state.miniChart.options.scales.y.min = minV - 0.1;
     state.miniChart.options.scales.y.max = maxV + 0.1;
@@ -5097,9 +5102,9 @@ function renderMiniChart(labels, values) {
   state.miniChart = new Chart(ctx, {
     type: 'line',
     data: {
-      labels: lastLbls,
+      labels: labels,
       datasets: [{
-        data: last36,
+        data: values,
         borderColor: '#2980b9',
         borderWidth: 2,
         pointRadius: 0,
@@ -5916,7 +5921,7 @@ function updateDashboard(idx) {
   const d = state.allData[idx];
   const { labels: rawLabels, values: rawValues } = d;
 
-  if (!rawValues || rawValues.length === 0) return;
+  if (!rawValues) return;   // an empty series still renders, so old values are cleared
 
   // Show connectivity panel only for the real IoT station (index 0)
   const connPanel = document.getElementById('conn-panel');
@@ -5964,14 +5969,16 @@ function updateDashboard(idx) {
   updateWindowSpan(filtTimestamps, shownPts, csIsLong ? cs.aggS : 0);
   if (idx === state.activeStation) maybeLoadLong();
 
-  // ── KPI cards use filtered slice ───────────────────────────────────────────
+  // ── KPI cards describe NOW: the 24 h up to the newest reading ───────────────────────────────────────────
   // The real IoT station (index 0) can have null gaps in its readings — including
   // a null as the most-recent point (sensor dropout). Derive "current" and stats
   // from the valid (non-null) values only; otherwise current.toFixed() below throws
   // and aborts updateDashboard *before* the chart renders, blanking the graph.
-  // A long (10-minute-mean) view still describes NOW from the raw readings.
-  const kpiValues = csIsLong ? rawValues : values;
-  const kpiTs     = csIsLong ? rawTimestamps : filtTimestamps;
+  // Never the chart window: zooming into the past must not change "current".
+  const kpiFrom   = mytMs(rawTimestamps[rawTimestamps.length - 1]) - 24 * 3600000;
+  const inKpi     = (_, i) => isNaN(kpiFrom) || mytMs(rawTimestamps[i]) >= kpiFrom;   // no usable times: keep all
+  const kpiValues = rawValues.filter(inKpi);
+  const kpiTs     = rawTimestamps.filter(inKpi);
   const validValues = kpiValues.filter(v => v !== null && !isNaN(v));
   const current = validValues.length ? validValues[validValues.length - 1] : null;
   const tideInfo = getTideStatus(kpiValues, kpiTs);
@@ -6014,6 +6021,10 @@ function updateDashboard(idx) {
   if (current !== null) {
     document.getElementById('card-level').innerHTML = `${current.toFixed(3)}<span class="metric-unit">m</span>`;
     document.getElementById('card-level-sub').textContent = T('levelSub', { mm: (current * 1000).toFixed(0), avg: computedAvg.toFixed(3) });
+    // The node can keep sending while its radar fails: say when this level was measured.
+    let li = kpiValues.length - 1; while (li >= 0 && (kpiValues[li] === null || isNaN(kpiValues[li]))) li--;
+    if (mytMs(rawTimestamps[rawTimestamps.length - 1]) - mytMs(kpiTs[li]) > 15 * 60000)
+      document.getElementById('card-level-sub').textContent = T('levelOld', { when: fmtTsLong(kpiTs[li]) });
   } else {
     document.getElementById('card-level').innerHTML = `—<span class="metric-unit">m</span>`;
     document.getElementById('card-level-sub').textContent = T('levelWait');
@@ -6023,7 +6034,7 @@ function updateDashboard(idx) {
   pill.innerHTML = `<span class="status-pill ${tideInfo.cls}">${tideInfo.label}</span>`;
   document.getElementById('card-status-sub').textContent = tideInfo.status === 'rising' ? T('subRising') : tideInfo.status === 'falling' ? T('subFalling') : tideInfo.status === 'high' ? T('subHigh') : T('subLow');
 
-  document.getElementById('card-trend').innerHTML = `${rate > 0 ? '+' : ''}${rate}<span class="metric-unit">mm/min</span>`;
+  document.getElementById('card-trend').innerHTML = `${current === null ? '—' : (rate > 0 ? '+' : '') + rate}<span class="metric-unit">mm/min</span>`;
   document.getElementById('card-trend-sub').textContent = rate > 0 ? T('rateUp') : rate < 0 ? T('rateDown') : T('rateNone');
 
   // ── Suhu Terkini & Kelembapan Terkini KPI cards ──────────────────────────
@@ -6101,12 +6112,17 @@ function updateDashboard(idx) {
     cardTimeBase.toLocaleDateString(T('locale'), { weekday: 'short', day: 'numeric', month: 'short' }) +
     (idx === 0 && s.isIoT && s._lastSeenMs ? T('updatedSrc') : '');
 
-  // Station info (uses raw stats) — exclude null gaps so min/amplitude aren't
+  if (isReal && !s._lastSeenMs) {   // nothing received: never show the current time as an update
+    document.getElementById('card-updated').textContent = '—';
+    document.getElementById('card-updated-sub').textContent = '';
+  }
+
+  // Station info: the same 24 hours as the cards above, as the labels say — exclude null gaps so min/amplitude aren't
   // dragged to 0 by the real station's missing readings.
   // Outlier-rejected: a single handling spike used to become the
   // station's "highest level" and a fake metre of amplitude.
-  const rawMask  = robustInlierMask(rawValues, 6, TIDE_MIN_RANGE_M);
-  const rawValid = rawValues.filter((v, i) => rawMask[i]);
+  const rawMask  = robustInlierMask(kpiValues, 6, TIDE_MIN_RANGE_M);
+  const rawValid = kpiValues.filter((v, i) => rawMask[i]);
   const rawMax = rawValid.length ? Math.max(...rawValid) : null;
   const rawMin = rawValid.length ? Math.min(...rawValid) : null;
   document.getElementById('info-id').textContent  = s.id;
@@ -6124,12 +6140,14 @@ function updateDashboard(idx) {
   const fit = harmonicFit(values, filtTimestamps);
   renderMainChart(labels, values, s.mean, fit ? fit.pred : null, filtTimestamps,
                   alignToFilter(cs.usValues || [], csLabels, csTimestamps.length ? csTimestamps : csLabels, capPts));
-  renderMiniChart(rawLabels, rawValues);  // mini chart always shows last 6h of full data
+  const in6h = (_, i) => isNaN(kpiFrom) || mytMs(rawTimestamps[i]) >= kpiFrom + 18 * 3600000;   // the newest 6 of the 24 hours
+  renderMiniChart(rawLabels.filter(in6h), rawValues.filter(in6h));
   renderTideEvents(values, filtTimestamps, labels);
 
   // Update chart date-range subtitle (coverage of the series on the chart)
   const rangeEl = document.getElementById('chart-date-range');
   const covTs = csIsLong ? csTimestamps : rawTimestamps;
+  if (rangeEl && !covTs.length) rangeEl.textContent = '—';
   if (rangeEl && covTs.length) {
     const first = covTs[0];
     const last  = covTs[covTs.length - 1];
@@ -6185,6 +6203,7 @@ const I18N = {
     subtitle: 'Sains Ukur Geomatik UiTM Shah Alam',
     live: 'LANGSUNG', liveStale: 'LAMBAT', liveOffline: 'LUAR TALIAN',
     liveOfflineTitle: 'Stesen sebenar luar talian — tiada data baharu', liveStaleTitle: 'Bacaan terakhir lambat',
+    designModern: 'Reka bentuk moden', designTitle: 'Tukar ke reka bentuk moden', levelOld: 'Bacaan sah terakhir: {when}',
     map: 'Peta Stesen', mapBtnTitle: 'Pilih Stesen dari Peta', themeTitle: 'Tema Gelap/Cerah',
     exportCsv: 'Eksport CSV', exportCsvTitle: 'Muat turun data sebagai CSV', refresh: 'Muat Semula', loading: 'Memuatkan…',
     // time window
@@ -6211,7 +6230,7 @@ const I18N = {
     apiLoading: '⏳ <strong>Memuatkan…</strong> Mengambil bacaan terkini daripada Google Sheets.',
     apiUnconfigured: '⚠️ <strong>Mod Pratonton:</strong> API URL tidak dikonfigurasi. Data simulasi digunakan. Tetapkan <code>GAS_API_URL</code> untuk data langsung.',
     errFetchStatic: 'Gagal mengambil data daripada Google Sheets. Semak sambungan atau URL API anda.',
-    errFetch: 'Gagal mengambil data: {msg}. Menggunakan data tersimpan/simulasi.', errBackend: 'ralat backend',
+    errFetch: 'Gagal mengambil data: {msg}. Menunjukkan bacaan tersimpan terakhir, jika ada.', errBackend: 'ralat backend',
     simBanner: '🧪 <strong>DATA SIMULASI</strong>&nbsp;— Stesen ini menjana data tiruan untuk tujuan demonstrasi, bukan bacaan sensor sebenar.',
     staleBanner: '⚠ Data lapuk — bacaan terakhir {age}. Nilai "semasa" di bawah BUKAN keadaan sekarang.',
     staleNone: '⚠ Tiada bacaan diterima daripada stesen ini lagi.',
@@ -6223,7 +6242,7 @@ const I18N = {
     connSensor: 'Sensor Jarak', connUs: 'Paras Ultrasonik',
     connUsTitle: 'Bacaan sensor ultrasonik pada datum yang sama; Δ = ultrasonik − bacaan utama (radar)',
     connQcTitle: 'Kualiti tetingkap sebagai rujukan pasang surut: % bacaan dengan jam RTC sah, bilangan gap >10 min, dan sisihan piawai pancaran terburuk',
-    connFreshLabel: 'Kesegaran Data (0 = baru, 15 min = had amaran)',
+    connFreshLabel: 'Kesegaran Data (0% = baru, 100% = had amaran)',
     connConnected: 'Disambungkan', connSlow: 'Amaran — Lambat', connOffline: 'Luar Talian', connNoData: 'Tiada data',
     readingsUnit: 'bacaan', freshFresh: 'Segar', freshSlow: 'Lambat', freshStale: 'Lapuk',
     qcNoGap: 'tiada gap', qcGaps: '{n} gap', qcClock: 'jam Δ≤{s}s', qcMoved: '⚠ ALIH×{n}', qcFailed: '{n} gagal QC',
@@ -6234,7 +6253,7 @@ const I18N = {
     tUpdated: 'Kemaskini Terakhir', tTemp: 'Suhu Terkini', tHumid: 'Kelembapan Terkini', tAnom: 'Bacaan Anomali', backToTop: 'Kembali ke atas', tRadar: 'Bacaan Radar', tUs: 'Bacaan Ultrasonik',
     distToWater: 'Jarak ke permukaan air', sensorLast: 'Bacaan terakhir {age}', radarNone: 'Tiada bacaan radar', usNone: 'Tiada bacaan ultrasonik',
     anomNone: 'Tiada anomali dikesan', anomCount: '{n} bacaan luar jangkaan dikesan',
-    levelSub: 'Paras carta: {mm} mm · Purata: {avg} m', levelWait: 'Menunggu bacaan sah (jurang sensor)',
+    levelSub: 'Paras carta: {mm} mm · Purata 24j: {avg} m', levelWait: 'Menunggu bacaan sah (jurang sensor)',
     tideUnknown: 'Tidak Diketahui', tideHigh: 'Air Tinggi', tideLow: 'Air Rendah', tideRising: 'Sedang Naik', tideFalling: 'Sedang Surut', tideStable: 'Stabil', tideStale: 'Data Lapuk',
     subRising: 'Paras air meningkat', subFalling: 'Paras air menurun', subHigh: 'Mencapai paras tertinggi', subLow: 'Mencapai paras terendah',
     subStale: 'Tiada bacaan baharu — status pasang surut tidak diketahui',
@@ -6284,6 +6303,7 @@ const I18N = {
     subtitle: 'Geomatic Surveying Science, UiTM Shah Alam',
     live: 'LIVE', liveStale: 'STALE', liveOffline: 'OFFLINE',
     liveOfflineTitle: 'Real station offline — no new data', liveStaleTitle: 'Last reading is late',
+    designModern: 'Modern design', designTitle: 'Switch to the modern design', levelOld: 'Last valid reading: {when}',
     map: 'Station Map', mapBtnTitle: 'Choose a station from the map', themeTitle: 'Dark / light theme',
     exportCsv: 'Export CSV', exportCsvTitle: 'Download data as CSV', refresh: 'Refresh', loading: 'Loading…',
     quickZoom: 'Quick zoom', p1h: '1h', p3h: '3h', p6h: '6h', p12h: '12h', p24h: '24h',
@@ -6306,7 +6326,7 @@ const I18N = {
     apiLoading: '⏳ <strong>Loading…</strong> Fetching the latest readings from Google Sheets.',
     apiUnconfigured: '⚠️ <strong>Preview mode:</strong> API URL not configured. Simulated data is shown. Set <code>GAS_API_URL</code> for live data.',
     errFetchStatic: 'Failed to fetch data from Google Sheets. Check your connection or API URL.',
-    errFetch: 'Failed to fetch data: {msg}. Using cached/simulated data.', errBackend: 'backend error',
+    errFetch: 'Failed to fetch data: {msg}. Showing the last saved readings, if any.', errBackend: 'backend error',
     simBanner: '🧪 <strong>SIMULATED DATA</strong>&nbsp;— this station generates synthetic data for demonstration; these are not real sensor readings.',
     staleBanner: '⚠ Stale data — last reading {age}. The "current" values below are NOT the present state.',
     staleNone: '⚠ No readings have been received from this station yet.',
@@ -6317,7 +6337,7 @@ const I18N = {
     connSensor: 'Distance Sensor', connUs: 'Ultrasonic Level',
     connUsTitle: 'Ultrasonic sensor reading on the same datum; Δ = ultrasonic − primary (radar) reading',
     connQcTitle: 'Quality of this window as a tide reference: % of readings with a valid RTC clock, number of gaps >10 min, and the worst burst standard deviation',
-    connFreshLabel: 'Data Freshness (0 = fresh, 15 min = warning threshold)',
+    connFreshLabel: 'Data Freshness (0% = fresh, 100% = warning threshold)',
     connConnected: 'Connected', connSlow: 'Warning — Slow', connOffline: 'Offline', connNoData: 'No data',
     readingsUnit: 'readings', freshFresh: 'Fresh', freshSlow: 'Slow', freshStale: 'Stale',
     qcNoGap: 'no gaps', qcGaps: '{n} gap(s)', qcClock: 'clock Δ≤{s}s', qcMoved: '⚠ MOVED×{n}', qcFailed: '{n} fail QC',
@@ -6327,7 +6347,7 @@ const I18N = {
     tUpdated: 'Last Update', tTemp: 'Current Temperature', tHumid: 'Current Humidity', tAnom: 'Anomalous Readings', backToTop: 'Back to top', tRadar: 'Radar Reading', tUs: 'Ultrasonic Reading',
     distToWater: 'Distance to the water surface', sensorLast: 'Last reading {age}', radarNone: 'No radar reading', usNone: 'No ultrasonic reading',
     anomNone: 'No anomalies detected', anomCount: '{n} out-of-range readings detected',
-    levelSub: 'Chart level: {mm} mm · Mean: {avg} m', levelWait: 'Waiting for a valid reading (sensor gap)',
+    levelSub: 'Chart level: {mm} mm · 24h mean: {avg} m', levelWait: 'Waiting for a valid reading (sensor gap)',
     tideUnknown: 'Unknown', tideHigh: 'High Water', tideLow: 'Low Water', tideRising: 'Rising', tideFalling: 'Falling', tideStable: 'Stable', tideStale: 'Stale Data',
     subRising: 'Water level rising', subFalling: 'Water level falling', subHigh: 'At high water', subLow: 'At low water',
     subStale: 'No new readings — tide status unknown',
@@ -6758,14 +6778,16 @@ let readN = DASHBOARD_FIRST_N;   // rows a full (non-incremental) read asks for
 let rawApi = null;
 let apiCursor = null;
 let firstLoadDone = false;
+let pollFailed = false;   // the last request failed: retry at the normal rate
 
 /* ═══════════════════════════════════════════════════
    API FETCH
 ═══════════════════════════════════════════════════ */
 /**
  * Merge an incremental (`since=`) response into the last full payload.
- * Rows are keyed by `srv` (the append instant, unique per sheet row) so a
- * row can never be double-counted; the per-sensor window is capped at
+ * Rows already held are skipped by `srv` (the append instant). Rows of one
+ * batch upload can share the same `srv`, so the rows inside one response are
+ * never compared with each other. The per-sensor window is capped at
  * DASHBOARD_READ_LIMIT by dropping the oldest (parseApiData keeps the array
  * chronological, so the front IS the oldest).
  */
@@ -6784,7 +6806,6 @@ function mergeIncremental(delta) {
     (inc.readings || []).forEach(r => {
       if (r.srv && seen.has(r.srv)) return;
       tgt.readings.push(r);
-      if (r.srv) seen.add(r.srv);
     });
     if (tgt.readings.length > DASHBOARD_READ_LIMIT) {
       tgt.readings.splice(0, tgt.readings.length - DASHBOARD_READ_LIMIT);
@@ -6842,8 +6863,10 @@ async function loadData() {
   const usingApi = GAS_API_URL && GAS_API_URL !== "YOUR_WEB_APP_URL_HERE";
   if (!usingApi) setApiBanner('unconfigured');
   if (usingApi) {
+    base[0] = buildSeries([]);                    // the real station never shows simulated data
     if (!firstLoadDone) setApiBanner('loading');
     const raw    = await fetchData();
+    pollFailed   = !raw;
     const parsed = parseApiData(raw);             // updates connectivity panel on success
     // Whatever happened, the "loading" state is over; failures show the red
     // error banner (fetchData) and the stale banner (updateDashboard).
@@ -6855,11 +6878,13 @@ async function loadData() {
       try { localStorage.setItem('kabstar_lastdata', JSON.stringify(parsed)); } catch (e) {}
     } else {
       // Fetch/parse failed — fall back to the last good real data (if cached)
-      // so a transient outage doesn't swap the real station to simulated.
+      // so a transient outage doesn't empty the real station.
       let cached = null;
       try { cached = JSON.parse(localStorage.getItem('kabstar_lastdata') || 'null'); } catch (e) {}
       if (cached) Object.keys(cached).forEach(idx => { base[idx] = cached[idx]; });
-      updateConnectivityPanel(null);              // real node offline / no data yet
+      // A failed request says nothing about the node: judge it by the age of
+      // the last readings seen (none yet: shown as offline).
+      updateConnectivityPanel(raw ? null : state.lastConnReadings);
     }
   }
   state.allData = base;
@@ -7022,6 +7047,7 @@ async function init() {
     const st = (STATIONS[0] && STATIONS[0].isIoT) ? STATIONS[0].sysStatus : 'active';
     const delay    = usingApi
       ? (state.stationMeta.survey_mode ? DASHBOARD_SURVEY_REFRESH_MS
+         : pollFailed              ? apiRefreshMs
          : st === 'offline'        ? DASHBOARD_OFFLINE_REFRESH_MS
          : st === 'warning'        ? DASHBOARD_STALE_REFRESH_MS
          : apiRefreshMs)

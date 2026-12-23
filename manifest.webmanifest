@@ -1,13 +1,13 @@
 {
-  "name": "KAB STAR — Sistem Pemantauan Air Pasang Surut",
-  "short_name": "KAB STAR",
+  "name": "Low-Cost Tide Measurement System Based on Integrated Arduino Sensors",
+  "short_name": "Tide Gauge",
   "description": "Mobile tidal monitoring dashboard (LoRa + Google Sheets).",
   "start_url": ".",
   "scope": ".",
   "display": "standalone",
   "orientation": "any",
-  "background_color": "#0d2149",
-  "theme_color": "#0d2149",
+  "background_color": "#0c2f36",
+  "theme_color": "#0c2f36",
   "lang": "ms",
   "icons": [
     {

@@ -5,7 +5,7 @@ import { state } from '../state.js';
 import { DASHBOARD_FIRST_N, DASHBOARD_INCR_N, DASHBOARD_READ_LIMIT, GAS_API_URL } from '../config.js';
 import { T } from '../i18n.js';
 import { buildAllSimData } from './demo.js';
-import { parseApiData } from './parse.js';
+import { buildSeries, parseApiData } from './parse.js';
 import { calendarTimestamps } from './long-history.js';
 import { updateConnectivityPanel } from '../ui/connectivity.js';
 import { updateDashboard } from '../ui/dashboard.js';
@@ -18,14 +18,16 @@ let readN = DASHBOARD_FIRST_N;   // rows a full (non-incremental) read asks for
 let rawApi = null;
 let apiCursor = null;
 let firstLoadDone = false;
+export let pollFailed = false;   // the last request failed: retry at the normal rate
 
 /* ═══════════════════════════════════════════════════
    API FETCH
 ═══════════════════════════════════════════════════ */
 /**
  * Merge an incremental (`since=`) response into the last full payload.
- * Rows are keyed by `srv` (the append instant, unique per sheet row) so a
- * row can never be double-counted; the per-sensor window is capped at
+ * Rows already held are skipped by `srv` (the append instant). Rows of one
+ * batch upload can share the same `srv`, so the rows inside one response are
+ * never compared with each other. The per-sensor window is capped at
  * DASHBOARD_READ_LIMIT by dropping the oldest (parseApiData keeps the array
  * chronological, so the front IS the oldest).
  */
@@ -44,7 +46,6 @@ function mergeIncremental(delta) {
     (inc.readings || []).forEach(r => {
       if (r.srv && seen.has(r.srv)) return;
       tgt.readings.push(r);
-      if (r.srv) seen.add(r.srv);
     });
     if (tgt.readings.length > DASHBOARD_READ_LIMIT) {
       tgt.readings.splice(0, tgt.readings.length - DASHBOARD_READ_LIMIT);
@@ -102,8 +103,10 @@ export async function loadData() {
   const usingApi = GAS_API_URL && GAS_API_URL !== "YOUR_WEB_APP_URL_HERE";
   if (!usingApi) setApiBanner('unconfigured');
   if (usingApi) {
+    base[0] = buildSeries([]);                    // the real station never shows simulated data
     if (!firstLoadDone) setApiBanner('loading');
     const raw    = await fetchData();
+    pollFailed   = !raw;
     const parsed = parseApiData(raw);             // updates connectivity panel on success
     // Whatever happened, the "loading" state is over; failures show the red
     // error banner (fetchData) and the stale banner (updateDashboard).
@@ -115,11 +118,13 @@ export async function loadData() {
       try { localStorage.setItem('kabstar_lastdata', JSON.stringify(parsed)); } catch (e) {}
     } else {
       // Fetch/parse failed — fall back to the last good real data (if cached)
-      // so a transient outage doesn't swap the real station to simulated.
+      // so a transient outage doesn't empty the real station.
       let cached = null;
       try { cached = JSON.parse(localStorage.getItem('kabstar_lastdata') || 'null'); } catch (e) {}
       if (cached) Object.keys(cached).forEach(idx => { base[idx] = cached[idx]; });
-      updateConnectivityPanel(null);              // real node offline / no data yet
+      // A failed request says nothing about the node: judge it by the age of
+      // the last readings seen (none yet: shown as offline).
+      updateConnectivityPanel(raw ? null : state.lastConnReadings);
     }
   }
   state.allData = base;

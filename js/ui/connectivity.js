@@ -2,6 +2,7 @@
    signal strength, battery, data quality). */
 
 import { state } from '../state.js';
+import { gapSpanMs } from '../charts/theme.js';
 import { STATIONS } from '../config.js';
 import { I18N, T } from '../i18n.js';
 
@@ -14,7 +15,7 @@ import { I18N, T } from '../i18n.js';
 
 // Thresholds (ms)
 const CONN_STALE_MS   = 15 * 60 * 1000;   // 15 min → warning (~15 missed 60 s readings)
-const CONN_OFFLINE_MS = 60 * 60 * 1000;   // 60 min → offline
+const CONN_OFFLINE_FACTOR = 4;           // offline after this many times the stale limit (60 min at least)
 
 /**
  * Call this after every API fetch (or failed fetch) to update both:
@@ -136,8 +137,15 @@ export function updateConnectivityPanel(readings) {
   const ageMins = Math.floor(ageMs / 60000);
   const ageSecs = Math.floor((ageMs % 60000) / 1000);
 
+  // The reading interval is set in the Config sheet (up to 1 h), so judge
+  // lateness against the spacing of the latest readings.
+  const times = readings.map(r => r.timestamp ? new Date(r.timestamp).getTime() : 0)
+    .filter(t => t > 0).sort((a, b) => a - b).slice(-10);
+  const gapMs   = gapSpanMs(times);
+  const staleMs = Math.max(CONN_STALE_MS, gapMs);
+
   // Freshness bar: 0% = just posted, 100% = 15 min+ ago
-  const barPct = Math.min(100, Math.round(ageMs / CONN_STALE_MS * 100));
+  const barPct = Math.min(100, Math.round(ageMs / staleMs * 100));
 
   // Format last-post time
   const lastDate = new Date(latestMs);
@@ -150,10 +158,10 @@ export function updateConnectivityPanel(readings) {
 
   // Determine status
   let status, errCode;
-  if (ageMs > CONN_OFFLINE_MS) {
+  if (ageMs > CONN_OFFLINE_FACTOR * staleMs) {
     status  = 'offline';
     errCode = null;
-  } else if (ageMs > CONN_STALE_MS) {
+  } else if (ageMs > staleMs) {
     status  = 'warning';
     errCode = 'ERR-0x31';
   } else {
@@ -210,7 +218,7 @@ export function updateConnectivityPanel(readings) {
         : null;
       let gapCount = 0;
       for (let i = 1; i < recent.length; i++) {
-        if (recent[i].t - recent[i - 1].t > 10 * 60 * 1000) gapCount++;
+        if (recent[i].t - recent[i - 1].t > gapMs) gapCount++;
       }
       const sds   = recent.map(r => r.sd).filter(v => v !== null && v !== undefined && !isNaN(v));
       const maxSd = sds.length ? Math.max(...sds) : null;
