@@ -49,29 +49,17 @@
 @media (max-width: 720px) {
   .topbar-title .main-title  { display: none; }
   .topbar-title .short-title { display: block; }
-  .topbar-right { gap: 8px; }
-  #topbar { padding-right: 10px; }
+  .topbar-brand { display: none; }                 /* the menu and the shared buttons need the room */
+  #topbar { gap: 8px; }
+  #menu-toggle { margin-left: 6px; }
+  .topbar-title { padding-left: 0; }
 }
-/* The right-hand cluster (clock · pill · map · theme · lang · menu) must never
-   be allowed to squeeze the title to zero width or push its own buttons off
-   the edge — so it can't shrink, and the title ellipsizes instead. */
-.topbar-right { flex-shrink: 0; }
 .topbar-title { flex: 1 1 0; overflow: hidden; }
 .topbar-title .short-title { overflow: hidden; text-overflow: ellipsis; }
-@media (max-width: 720px) {
-  #map-view-btn #btn-map-text { display: none; }   /* icon-only map button */
-  #map-view-btn { padding-left: 9px; padding-right: 9px; }
-  .topbar-time .date-str { display: none; }
-}
 @media (max-width: 460px) {
-  .topbar-title { padding-left: 10px; }
-  .topbar-time { display: none; }                  /* the phone's own status bar has a clock */
-  .topbar-logo-wrap .topbar-logo-text { display: none; }
-  .topbar-logo-wrap { padding: 0 10px; gap: 0; }
   /* Status pill → a plain coloured dot (green/amber/red still carries the state). */
-  .live-badge { font-size: 0; padding: 4px; gap: 0; }
+  .live-badge { font-size: 0; letter-spacing: 0; padding: 4px; gap: 0; }
   .live-badge::before { width: 10px; height: 10px; }
-  .topbar-right { gap: 6px; }                       /* room for the whole "KAB STAR" */
 }
 
 /* ─── Phone layout fixes ─────────────────────────────────────────────── */
@@ -101,7 +89,3 @@
   }
   .conn-stat-value { overflow-wrap: anywhere; }
 }
-
-/* ─── Switch to the modern design: top bar on wide screens, side menu always ─── */
-.design-btn-side { margin-bottom: 12px; }
-@media (max-width: 1100px) { .design-btn { display: none; } }

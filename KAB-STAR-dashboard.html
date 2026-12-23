@@ -51,6 +51,7 @@
   --red:        #c0392b;
   --sidebar-w:  280px;
   --topbar-h:   64px;
+  --hdr-bg: rgba(255,255,255,0.10); --hdr-line: rgba(255,255,255,0.18); --hdr-ink: #fff; --hdr-hover: rgba(255,255,255,0.18);
   --radius:     10px;
   --shadow-sm:  0 1px 4px rgba(13,33,73,0.10);
   --shadow-md:  0 4px 18px rgba(13,33,73,0.13);
@@ -91,27 +92,6 @@
 /* ── css/base.css ── */
 /* Small reusable pieces used all over the page: top-bar buttons, pills,
    text helpers and the sidebar scrollbar. */
-
-/* ─── Reusable component classes (replace scattered inline styles) ─── */
-.topbar-btn {
-  background: rgba(255,255,255,0.10);
-  border: 1px solid rgba(255,255,255,0.18);
-  color: #fff;
-  border-radius: 8px;
-  padding: 7px 13px;
-  font-family: inherit;
-  font-size: 12px;
-  font-weight: 600;
-  line-height: 1;
-  cursor: pointer;
-  display: flex;
-  align-items: center;
-  gap: 7px;
-  white-space: nowrap;
-  transition: background 0.18s;
-}
-.topbar-btn:hover { background: rgba(255,255,255,0.18); }
-.topbar-btn.icon-only { padding: 7px 10px; font-size: 14px; }
 
 .sim-banner {
   display: none;
@@ -166,7 +146,8 @@ html, body {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  padding: 0 20px 0 0;
+  padding-left: 0;
+  gap: 12px;
   z-index: 100;
   box-shadow: 0 2px 16px rgba(0,0,0,0.3);
   border-bottom: 3px solid var(--gold);
@@ -251,16 +232,6 @@ html, body {
   text-overflow: ellipsis;
 }
 
-.topbar-right {
-  display: flex;
-  align-items: center;
-  gap: 14px;
-}
-
-.topbar-time {
-  text-align: right;
-}
-
 .topbar-time .clock {
   font-family: var(--font-mono); font-variant-numeric: tabular-nums;
   font-size: 16px;
@@ -274,6 +245,7 @@ html, body {
 }
 
 .live-badge {
+  flex-shrink: 0;
   background: var(--green);
   color: #fff;
   font-size: 10px;
@@ -2196,29 +2168,17 @@ html, body {
 @media (max-width: 720px) {
   .topbar-title .main-title  { display: none; }
   .topbar-title .short-title { display: block; }
-  .topbar-right { gap: 8px; }
-  #topbar { padding-right: 10px; }
+  .topbar-brand { display: none; }                 /* the menu and the shared buttons need the room */
+  #topbar { gap: 8px; }
+  #menu-toggle { margin-left: 6px; }
+  .topbar-title { padding-left: 0; }
 }
-/* The right-hand cluster (clock · pill · map · theme · lang · menu) must never
-   be allowed to squeeze the title to zero width or push its own buttons off
-   the edge — so it can't shrink, and the title ellipsizes instead. */
-.topbar-right { flex-shrink: 0; }
 .topbar-title { flex: 1 1 0; overflow: hidden; }
 .topbar-title .short-title { overflow: hidden; text-overflow: ellipsis; }
-@media (max-width: 720px) {
-  #map-view-btn #btn-map-text { display: none; }   /* icon-only map button */
-  #map-view-btn { padding-left: 9px; padding-right: 9px; }
-  .topbar-time .date-str { display: none; }
-}
 @media (max-width: 460px) {
-  .topbar-title { padding-left: 10px; }
-  .topbar-time { display: none; }                  /* the phone's own status bar has a clock */
-  .topbar-logo-wrap .topbar-logo-text { display: none; }
-  .topbar-logo-wrap { padding: 0 10px; gap: 0; }
   /* Status pill → a plain coloured dot (green/amber/red still carries the state). */
-  .live-badge { font-size: 0; padding: 4px; gap: 0; }
+  .live-badge { font-size: 0; letter-spacing: 0; padding: 4px; gap: 0; }
   .live-badge::before { width: 10px; height: 10px; }
-  .topbar-right { gap: 6px; }                       /* room for the whole "KAB STAR" */
 }
 
 /* ─── Phone layout fixes ─────────────────────────────────────────────── */
@@ -2249,9 +2209,27 @@ html, body {
   .conn-stat-value { overflow-wrap: anywhere; }
 }
 
-/* ─── Switch to the modern design: top bar on wide screens, side menu always ─── */
-.design-btn-side { margin-bottom: 12px; }
-@media (max-width: 1100px) { .design-btn { display: none; } }
+/* ── css/header.css ── */
+/* The buttons at the top right, shared by BOTH designs so they never move when
+   a visitor switches. Change sizes and order here only. Colours come from each
+   page's own --hdr-* variables. */
+#topbar { padding-right: 484px; }
+.hdr-tools { position: absolute; top: 12px; right: 20px; height: 38px; display: flex; align-items: center; gap: 8px; }
+.hdr-clock { width: 112px; margin-right: 8px; text-align: right; line-height: 1.2; }
+.hdr-btn { display: inline-flex; align-items: center; justify-content: center; gap: 7px; height: 38px; padding: 0; flex: none; border: 1px solid var(--hdr-line); border-radius: 8px; background: var(--hdr-bg); color: var(--hdr-ink); font-family: inherit; font-size: 14px; font-weight: 600; line-height: 1; white-space: nowrap; cursor: pointer; }
+.hdr-btn:hover { background: var(--hdr-hover); }
+.hdr-map { width: 132px; }
+.hdr-design { width: 84px; }
+.hdr-icon { width: 44px; }
+.hdr-icon svg, .hdr-map svg { flex: none; }
+@media (max-width: 1100px) { #topbar { padding-right: 364px; } .hdr-clock { display: none; } }
+@media (max-width: 720px) {
+  #topbar { padding-right: 222px; }
+  .hdr-tools { right: 10px; gap: 6px; }
+  .hdr-map, .hdr-icon { width: 40px; }
+  .hdr-map span { display: none; }
+  .hdr-design { width: 68px; }
+}
 
 </style>
 </head>
@@ -2279,6 +2257,9 @@ html, body {
 
 <!-- ═══ TOP BAR ═══ -->
 <header id="topbar">
+  <button id="menu-toggle" aria-label="Toggle sidebar">
+    <span></span><span></span><span></span>
+  </button>
   <div class="topbar-brand">
     <div class="topbar-flag"></div>
     <div class="topbar-logo-wrap">
@@ -2296,21 +2277,16 @@ html, body {
     <span class="sub-title">Sains Ukur Geomatik UiTM Shah Alam</span>
   </div>
 
-  <div class="topbar-right">
-    <div class="topbar-time">
+  <div class="live-badge">LANGSUNG</div>
+  <!-- Same buttons, order and size in both designs: css/header.css -->
+  <div class="hdr-tools">
+    <div class="topbar-time hdr-clock">
       <div class="clock" id="clock">--:--:--</div>
       <div class="date-str" id="date-str">-- --- ----</div>
     </div>
-    <div class="live-badge">LANGSUNG</div>
-    <button id="map-view-btn" class="topbar-btn" title="Pilih Stesen dari Peta" data-i18n-title="mapBtnTitle">
-      <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><polygon points="1 6 1 22 8 18 16 22 23 18 23 2 16 6 8 2 1 6"/><line x1="8" y1="2" x2="8" y2="18"/><line x1="16" y1="6" x2="16" y2="22"/></svg>
-      <span id="btn-map-text">Peta Stesen</span>
-    </button>
-    <button id="theme-toggle" class="topbar-btn icon-only" title="Tema Gelap/Cerah" data-i18n-title="themeTitle" aria-label="Togol tema gelap atau cerah">🌙</button>
-    <button id="lang-toggle" class="topbar-btn icon-only" title="Bahasa / Language" aria-label="Togol bahasa Melayu atau Inggeris">EN</button>
-    <button id="menu-toggle" aria-label="Toggle sidebar">
-      <span></span><span></span><span></span>
-    </button>
+    <button type="button" id="map-view-btn" class="hdr-btn hdr-map" data-i18n-title="mapBtnTitle" data-i18n-aria="mapBtnTitle"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polygon points="1 6 1 22 8 18 16 22 23 18 23 2 16 6 8 2 1 6"/><line x1="8" y1="2" x2="8" y2="18"/><line x1="16" y1="6" x2="16" y2="22"/></svg><span id="btn-map-text">Peta Stesen</span></button>
+    <button type="button" id="theme-toggle" class="hdr-btn hdr-icon" data-i18n-title="themeTitle" aria-label="Togol tema gelap atau cerah">🌙</button>
+    <button type="button" id="lang-toggle" class="hdr-btn hdr-icon" title="Bahasa / Language" aria-label="Togol bahasa Melayu atau Inggeris">EN</button>
   </div>
 </header>
 
@@ -6203,7 +6179,7 @@ const I18N = {
     subtitle: 'Sains Ukur Geomatik UiTM Shah Alam',
     live: 'LANGSUNG', liveStale: 'LAMBAT', liveOffline: 'LUAR TALIAN',
     liveOfflineTitle: 'Stesen sebenar luar talian — tiada data baharu', liveStaleTitle: 'Bacaan terakhir lambat',
-    designModern: 'Reka bentuk moden', designTitle: 'Tukar ke reka bentuk moden', levelOld: 'Bacaan sah terakhir: {when}',
+    designName: 'Moden', designTitle: 'Tukar ke reka bentuk moden', levelOld: 'Bacaan sah terakhir: {when}',
     map: 'Peta Stesen', mapBtnTitle: 'Pilih Stesen dari Peta', themeTitle: 'Tema Gelap/Cerah',
     exportCsv: 'Eksport CSV', exportCsvTitle: 'Muat turun data sebagai CSV', refresh: 'Muat Semula', loading: 'Memuatkan…',
     // time window
@@ -6303,7 +6279,7 @@ const I18N = {
     subtitle: 'Geomatic Surveying Science, UiTM Shah Alam',
     live: 'LIVE', liveStale: 'STALE', liveOffline: 'OFFLINE',
     liveOfflineTitle: 'Real station offline — no new data', liveStaleTitle: 'Last reading is late',
-    designModern: 'Modern design', designTitle: 'Switch to the modern design', levelOld: 'Last valid reading: {when}',
+    designName: 'Modern', designTitle: 'Switch to the modern design', levelOld: 'Last valid reading: {when}',
     map: 'Station Map', mapBtnTitle: 'Choose a station from the map', themeTitle: 'Dark / light theme',
     exportCsv: 'Export CSV', exportCsvTitle: 'Download data as CSV', refresh: 'Refresh', loading: 'Loading…',
     quickZoom: 'Quick zoom', p1h: '1h', p3h: '3h', p6h: '6h', p12h: '12h', p24h: '24h',

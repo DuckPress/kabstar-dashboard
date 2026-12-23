@@ -28,6 +28,7 @@
   --red:        #c0392b;
   --sidebar-w:  280px;
   --topbar-h:   64px;
+  --hdr-bg: rgba(255,255,255,0.10); --hdr-line: rgba(255,255,255,0.18); --hdr-ink: #fff; --hdr-hover: rgba(255,255,255,0.18);
   --radius:     10px;
   --shadow-sm:  0 1px 4px rgba(13,33,73,0.10);
   --shadow-md:  0 4px 18px rgba(13,33,73,0.13);

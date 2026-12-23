@@ -1993,6 +1993,13 @@ function fmtWhen(ms) {
   return isNaN(ms) ? '—' : new Date(ms).toLocaleString(T('locale'), { timeZone: 'Asia/Kuala_Lumpur', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit', hour12: false });
 }
 
+/** Is a station live, late, offline or simulated? The class and the sentence that says so. */
+function stationState(s, isReal) {
+  const seen = isReal ? s._lastSeenMs : null, when = seen ? fmtWhen(seen) : '', age = seen ? fmtAge(Date.now() - seen) : '';
+  const st = !isReal ? 'sim' : seen ? s.sysStatus : (g_firstLoadDone ? 'offline' : 'loading');
+  return { st, text: T({ sim: 'stateSim', active: 'stateLive', warning: 'stateLate', loading: 'stateLoading' }[st] || (seen ? 'stateOff' : 'stateNone'), { when, age }) };
+}
+
 /** The left column: is it live, how high is the water, which way is it going, and the last 24 hours. */
 function renderNow(s, isReal, k) {
   const el = id => document.getElementById(id);
@@ -2001,11 +2008,10 @@ function renderNow(s, isReal, k) {
   el('picker-dot').className = 'dot ' + (isReal ? s.sysStatus : '');
 
   // One message says how fresh the data is. Nothing below claims to be "now" unless it is.
-  const seen = isReal ? s._lastSeenMs : null, when = seen ? fmtWhen(seen) : '', age = seen ? fmtAge(Date.now() - seen) : '';
-  const st = !isReal ? 'sim' : seen ? s.sysStatus : (g_firstLoadDone ? 'offline' : 'loading');
+  const { st, text } = stationState(s, isReal);
   el('state').className = 'state ' + st;
   el('state').querySelector('.dot').className = 'dot ' + (isReal ? st : '');
-  el('state-text').textContent = T({ sim: 'stateSim', active: 'stateLive', warning: 'stateLate', loading: 'stateLoading' }[st] || (seen ? 'stateOff' : 'stateNone'), { when, age });
+  el('state-text').textContent = text;
 
   // The newest reading can be a gap (radar fault), so the level carries its own time.
   let li = k.kpiValues.length - 1; while (li >= 0 && (k.kpiValues[li] === null || isNaN(k.kpiValues[li]))) li--;
@@ -2107,6 +2113,7 @@ function updateDashboard(idx) {
   const current = validValues.length ? validValues[validValues.length - 1] : null;
   const tideInfo = getTideStatus(kpiValues, kpiTs);
   const rate = getRateOfChange(kpiValues, kpiTs);
+  if (document.getElementById('map-dialog').open) renderMap();
   renderNow(s, isReal, { kpiValues, kpiTs, rawTimestamps, current, tideInfo, rate });
 
   // Air beside the gauge
@@ -2162,11 +2169,6 @@ function updateDashboard(idx) {
 
 /* ═══════════════════════════════════════════════════
    STATION MAP  (Leaflet)
-   Two maps:
-   1. Full-screen overlay — station selector shown by "Peta Stesen" button.
-      Displays all stations as custom tide-gauge icons; clicking opens a popup
-      with live level + a "Lihat Stesen" button that loads the station.
-   2. Small map inside the Maklumat Stesen tab — single-station position view.
 ═══════════════════════════════════════════════════ */
 
 /* ── Shared tile layer factory (ESRI — no Referer required) ─── */
@@ -2178,174 +2180,7 @@ function makeEsriTileLayer() {
 }
 
 /* ═══════════════════════════════════════════════════
-   1. FULL-SCREEN OVERLAY MAP
-═══════════════════════════════════════════════════ */
-let overlayMap        = null;
-let overlayMarkers    = [];    // one per STATION
-let overlayInitialised = false;
-
-/** SVG tide gauge icon used in the overlay map */
-function makeTideGaugeIcon(s, isSelected) {
-  const gradId = { active: 'linear-gradient(135deg,#0a6b78,#11909c)', warning: 'linear-gradient(135deg,#b45309,#d97706)', offline: 'linear-gradient(135deg,#374151,#5d7a7c)' }[s.sysStatus] || 'linear-gradient(135deg,#374151,#5d7a7c)';
-  const pulseHtml = s.sysStatus !== 'offline'
-    ? `<div class="tg-pulse ${s.sysStatus}"></div>` : '';
-  const selectedClass = isSelected ? ' selected' : '';
-  // Short label — strip "Stesen N: " prefix for compactness
-  const shortName = s.name.replace(/^Stesen \d+:\s*/i, '');
-  return L.divIcon({
-    className: '',
-    html: `
-      <div class="tg-marker">
-        <div class="tg-icon ${s.sysStatus}${selectedClass}" style="background:${gradId}">
-          ${pulseHtml}
-          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="rgba(255,255,255,0.95)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-            <path d="M2 22c1.5-1.5 3.5-2 5-1s3 1 5 0 3.5-1.5 5 0"/>
-            <path d="M2 17c1.5-1.5 3.5-2 5-1s3 1 5 0 3.5-1.5 5 0"/>
-            <rect x="9" y="2" width="6" height="11" rx="1"/>
-            <line x1="12" y1="2" x2="12" y2="1"/>
-          </svg>
-        </div>
-        <div class="tg-label">${shortName}</div>
-      </div>`,
-    iconSize:    [42, 62],
-    iconAnchor:  [21, 42],
-    popupAnchor: [0, -46],
-  });
-}
-
-/** Build the rich popup HTML for the overlay map */
-function buildOverlayPopup(s, idx) {
-  const statusLabel = statusLabel_(s.sysStatus);
-  const typeLabel   = stationTypeLabel(s);
-
-  // Get latest reading from allData if available
-  let levelHtml = '—';
-  if (allData && allData[idx]) {
-    const vals = allData[idx].values.filter(v => v !== null && !isNaN(v));
-    if (vals.length) {
-      const latest = vals[vals.length - 1];
-      levelHtml = `<span style="font-size:22px;font-weight:700;color:#0c2f36;">${latest.toFixed(3)}<span style="font-size:14px;font-weight:400;color:#5d7a7c;"> m</span></span>`;
-    }
-  }
-
-  const errRow = (s.sysStatus === 'warning' && s.errorCode)
-    ? `<div class="msp-row"><span class="msp-key">${T('mapCode')}</span><span class="msp-val" style="color:#b45309">${s.errorCode}</span></div>` : '';
-
-  return `
-    <div class="map-station-popup">
-      <div class="msp-header">
-        <div class="msp-id">${s.id}</div>
-        <div class="msp-name">${stationDisplayName(s)}</div>
-        <div class="msp-location">${s.location}</div>
-      </div>
-      <div class="msp-body">
-        <div style="text-align:center;padding:6px 0 2px;">${levelHtml}</div>
-        <div style="font-size:14px;color:#5d7a7c;text-align:center;margin-bottom:8px;font-weight:500;">${T('mapLatest')}</div>
-        <div class="msp-row">
-          <span class="msp-key">${T('mapStatus')}</span>
-          <span class="msp-status ${s.sysStatus}">${statusLabel}</span>
-        </div>
-        <div class="msp-row">
-          <span class="msp-key">${T('mapCoords')}</span>
-          <span class="msp-val">${s.lat.toFixed(4)}° N, ${s.lng.toFixed(4)}° E</span>
-        </div>
-        <div class="msp-row">
-          <span class="msp-key">${T('mapType')}</span>
-          <span class="msp-val">${typeLabel}</span>
-        </div>
-        ${errRow}
-      </div>
-      <button class="msp-select-btn" onclick="selectStationFromMap(${idx})">
-        <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><polyline points="9 18 15 12 9 6"/></svg>
-        ${T('mapView')}
-      </button>
-    </div>`;
-}
-
-/** Called from the popup button — switches dashboard to the station and closes overlay */
-function selectStationFromMap(idx) {
-  // Highlight the clicked marker briefly
-  overlayMarkers.forEach((mk, i) => {
-    if (mk) mk.setIcon(makeTideGaugeIcon(STATIONS[i], i === idx));
-  });
-
-  setTimeout(() => {
-    closeMapOverlay();
-    switchToStation(idx);
-  }, 250);
-}
-
-function openMapOverlay() {
-  const overlay = document.getElementById('map-overlay');
-  overlay.classList.add('open');
-
-  // Initialise map the first time
-  if (!overlayInitialised) {
-    overlayInitialised = true;
-    overlayMap = L.map('map-overlay-map', {
-      zoomControl: true,
-      scrollWheelZoom: true,
-    });
-    makeEsriTileLayer().addTo(overlayMap);
-
-    // Fit to Malaysia bounds
-    overlayMap.fitBounds([[0.8, 99.5], [7.5, 119.5]]);
-
-    // Place a marker for every station
-    STATIONS.forEach((s, i) => {
-      const mk = L.marker([s.lat, s.lng], {
-        icon: makeTideGaugeIcon(s, i === activeStation),
-        zIndexOffset: i === activeStation ? 1000 : 0,
-      }).addTo(overlayMap);
-
-      mk.bindPopup(buildOverlayPopup(s, i), {
-        maxWidth: 260,
-        closeButton: true,
-        autoPan: true,
-      });
-
-      // Open popup on click
-      mk.on('click', () => {
-        // Highlight selected icon
-        overlayMarkers.forEach((m, j) => {
-          if (m) m.setIcon(makeTideGaugeIcon(STATIONS[j], j === i));
-          if (m) m.setZIndexOffset(j === i ? 1000 : 0);
-        });
-        // Refresh popup with latest data
-        mk.setPopupContent(buildOverlayPopup(s, i));
-      });
-
-      overlayMarkers.push(mk);
-    });
-  } else {
-    // Refresh all markers and popup content (data may have updated)
-    overlayMarkers.forEach((mk, i) => {
-      if (!mk) return;
-      mk.setIcon(makeTideGaugeIcon(STATIONS[i], i === activeStation));
-      mk.setZIndexOffset(i === activeStation ? 1000 : 0);
-      mk.setPopupContent(buildOverlayPopup(STATIONS[i], i));
-    });
-    overlayMap.fitBounds([[0.8, 99.5], [7.5, 119.5]]);
-  }
-
-  // Invalidate size after CSS transition completes
-  setTimeout(() => overlayMap && overlayMap.invalidateSize(), 420);
-}
-
-function closeMapOverlay() {
-  document.getElementById('map-overlay').classList.remove('open');
-}
-
-document.getElementById('map-view-btn').addEventListener('click', openMapOverlay);
-document.getElementById('map-overlay-close').addEventListener('click', closeMapOverlay);
-
-// Close on Escape key
-document.addEventListener('keydown', (e) => {
-  if (e.key === 'Escape') closeMapOverlay();
-});
-
-/* ═══════════════════════════════════════════════════
-   2. SMALL STATION MAP (Maklumat Stesen tab)
+   SMALL STATION MAP (Station and equipment). The big map is in map.js.
 ═══════════════════════════════════════════════════ */
 let stationMap    = null;
 let activeMarker  = null;
@@ -3126,14 +2961,14 @@ function toggleTheme() {
 // Bilingual chrome. Extend by adding entries + tagging more elements.
 const I18N = {
   ms: {
-    rateOnly: '{v} mm/min', designClassic: 'Reka bentuk klasik', designTitle: 'Tukar ke reka bentuk klasik', shortTitle: 'Tolok Pasang Surut', simTag: 'Simulasi', stateLive: 'Langsung. Bacaan terakhir {age}.', stateLate: 'Lewat. Bacaan terakhir {when}, {age}.', stateOff: 'Luar talian. Bacaan terakhir {when}, {age}.', stateNone: 'Belum ada bacaan diterima daripada stesen ini.', stateLoading: 'Memuatkan bacaan terkini…', stateSim: 'Stesen demo. Semua nilai adalah simulasi, bukan bacaan sebenar.', levelNow: 'Paras air sekarang', levelLast: 'Paras air terakhir, {when}', levelNone: 'Paras air', aboveZero: 'di atas sifar tolok', tideNoLive: 'Arah pasang surut semasa tidak diketahui', dayLast: '24 jam terakhir', dayTo: '24 jam hingga {when}', dayHigh: 'Tertinggi', dayLow: 'Terendah', dayRange: 'Julat', exportShort: 'Eksport', exportDatum: 'Ketinggian diukur dari', datumCd: 'Datum carta (CD)', datumMsl: 'Aras laut min (MSL)', alsoShow: 'Tunjuk juga', modelTitle: 'Lengkung pasang surut yang dipadankan pada bacaan ini', modelOff: 'beza {v} m (RMS)', chartAria: 'Carta paras air dalam meter mengikut masa', chartEmpty: 'Tiada bacaan paras air dalam tempoh ini.', meanIs: 'Purata {v}', limitAt: 'Had {v}', hwTag: 'Tertinggi', lwTag: 'Terendah', healthTitle: 'Keadaan nod', batIs: 'Bateri {v}', aboutTitle: 'Stesen dan peralatan',
+    rateOnly: '{v} mm/min', designName: 'Klasik', mapTitle: 'Stesen di Malaysia', mapDemo: 'Stesen demo (simulasi)', mapOpen: 'Buka stesen ini', mapSource: 'Garis pantai: Natural Earth. Kedudukan stesen adalah anggaran.', mapPen: 'Semenanjung<br>Malaysia', mapStrait: 'Selat<br>Melaka', mapSea: 'Laut China<br>Selatan', mapSwk: 'Sarawak', mapSbh: 'Sabah', designTitle: 'Tukar ke reka bentuk klasik', shortTitle: 'Tolok Pasang Surut', simTag: 'Simulasi', stateLive: 'Langsung. Bacaan terakhir {age}.', stateLate: 'Lewat. Bacaan terakhir {when}, {age}.', stateOff: 'Luar talian. Bacaan terakhir {when}, {age}.', stateNone: 'Belum ada bacaan diterima daripada stesen ini.', stateLoading: 'Memuatkan bacaan terkini…', stateSim: 'Stesen demo. Semua nilai adalah simulasi, bukan bacaan sebenar.', levelNow: 'Paras air sekarang', levelLast: 'Paras air terakhir, {when}', levelNone: 'Paras air', aboveZero: 'di atas sifar tolok', tideNoLive: 'Arah pasang surut semasa tidak diketahui', dayLast: '24 jam terakhir', dayTo: '24 jam hingga {when}', dayHigh: 'Tertinggi', dayLow: 'Terendah', dayRange: 'Julat', exportShort: 'Eksport', exportDatum: 'Ketinggian diukur dari', datumCd: 'Datum carta (CD)', datumMsl: 'Aras laut min (MSL)', alsoShow: 'Tunjuk juga', modelTitle: 'Lengkung pasang surut yang dipadankan pada bacaan ini', modelOff: 'beza {v} m (RMS)', chartAria: 'Carta paras air dalam meter mengikut masa', chartEmpty: 'Tiada bacaan paras air dalam tempoh ini.', meanIs: 'Purata {v}', limitAt: 'Had {v}', hwTag: 'Tertinggi', lwTag: 'Terendah', healthTitle: 'Keadaan nod', batIs: 'Bateri {v}', aboutTitle: 'Stesen dan peralatan',
     locale: 'ms-MY',
     pageTitle: 'Low-Cost Tide Measurement System Based on Integrated Arduino Sensors',
     title: 'Low-Cost Tide Measurement System Based on Integrated Arduino Sensors',
     subtitle: 'Sains Ukur Geomatik UiTM Shah Alam',
     live: 'LANGSUNG', 
     
-    map: 'Pilih pada peta', mapBtnTitle: 'Pilih Stesen dari Peta', themeTitle: 'Tema Gelap/Cerah',
+    map: 'Peta Stesen', mapBtnTitle: 'Pilih Stesen dari Peta', themeTitle: 'Tema Gelap/Cerah',
     exportCsv: 'Muat turun CSV', exportCsvTitle: 'Muat turun data sebagai CSV', refresh: 'Muat Semula', loading: 'Memuatkan…',
     // time window
     quickZoom: 'Zum Cepat', p1h: '1J', p3h: '3J', p6h: '6J', p12h: '12J', p24h: '24J',
@@ -3147,8 +2982,8 @@ const I18N = {
     calPickAgain: 'Pilih tarikh mula baharu', calFrom: 'Dari', calTo: 'Hingga',
     calClear: 'Padam', calDone: 'Tutup',
     // map overlay
-    mapPick: 'Pilih Stesen — Klik Ikon untuk Butiran', close: 'Tutup',
-    mapLatest: 'Paras Terkini', mapStatus: 'Status', mapCoords: 'Koordinat', mapType: 'Jenis', mapCode: 'Kod Ralat', mapView: 'Lihat Data Stesen',
+    close: 'Tutup',
+    
     // sidebar
     stationsReal: 'Stesen sebenar', stationsDemo: 'Stesen demo ({n})', 
     more: 'Lagi', legendAnom: 'Bacaan luar biasa', legendModel: 'Model pasang surut', legendUsLine: 'Ultrasonik', offScale: '{n} bacaan jauh di luar julat ini dan tidak ditunjukkan.', anomToggleTitle: 'Lompatan mendadak atau nilai jauh dari yang lain', 
@@ -3225,14 +3060,14 @@ const I18N = {
     sysFooter: 'Platform: LilyGO T3-S3 (ESP32-S3), nod tidur dalam · LoRa 922 MHz → get laluan XIAO ESP32-C3 → HTTPS ke Google Apps Script · Empat lapisan perlindungan data: SD → LoRa+ACK → WiFi → baris gilir cuba semula',
   },
   en: {
-    rateOnly: '{v} mm/min', designClassic: 'Classic design', designTitle: 'Switch to the classic design', shortTitle: 'Tide Gauge', simTag: 'Simulated', stateLive: 'Live. Last reading {age}.', stateLate: 'Late. Last reading {when}, {age}.', stateOff: 'Offline. Last reading {when}, {age}.', stateNone: 'No readings received from this station yet.', stateLoading: 'Loading the latest readings…', stateSim: 'Demo station. All values are simulated, not real readings.', levelNow: 'Water level now', levelLast: 'Last water level, {when}', levelNone: 'Water level', aboveZero: 'above gauge zero', tideNoLive: 'Current tide direction unknown', dayLast: 'Last 24 hours', dayTo: '24 hours to {when}', dayHigh: 'Highest', dayLow: 'Lowest', dayRange: 'Range', exportShort: 'Export', exportDatum: 'Heights measured from', datumCd: 'Chart datum (CD)', datumMsl: 'Mean sea level (MSL)', alsoShow: 'Also show', modelTitle: 'A tide curve fitted to these readings', modelOff: 'differs by {v} m (RMS)', chartAria: 'Chart of water level in metres over time', chartEmpty: 'No water level readings in this period.', meanIs: 'Mean {v}', limitAt: 'Limit {v}', hwTag: 'High', lwTag: 'Low', healthTitle: 'Node health', batIs: 'Battery {v}', aboutTitle: 'Station and equipment',
+    rateOnly: '{v} mm/min', designName: 'Classic', mapTitle: 'Stations in Malaysia', mapDemo: 'Demo stations (simulated)', mapOpen: 'Open this station', mapSource: 'Coastline: Natural Earth. Station positions are approximate.', mapPen: 'Peninsular<br>Malaysia', mapStrait: 'Strait of<br>Malacca', mapSea: 'South China<br>Sea', mapSwk: 'Sarawak', mapSbh: 'Sabah', designTitle: 'Switch to the classic design', shortTitle: 'Tide Gauge', simTag: 'Simulated', stateLive: 'Live. Last reading {age}.', stateLate: 'Late. Last reading {when}, {age}.', stateOff: 'Offline. Last reading {when}, {age}.', stateNone: 'No readings received from this station yet.', stateLoading: 'Loading the latest readings…', stateSim: 'Demo station. All values are simulated, not real readings.', levelNow: 'Water level now', levelLast: 'Last water level, {when}', levelNone: 'Water level', aboveZero: 'above gauge zero', tideNoLive: 'Current tide direction unknown', dayLast: 'Last 24 hours', dayTo: '24 hours to {when}', dayHigh: 'Highest', dayLow: 'Lowest', dayRange: 'Range', exportShort: 'Export', exportDatum: 'Heights measured from', datumCd: 'Chart datum (CD)', datumMsl: 'Mean sea level (MSL)', alsoShow: 'Also show', modelTitle: 'A tide curve fitted to these readings', modelOff: 'differs by {v} m (RMS)', chartAria: 'Chart of water level in metres over time', chartEmpty: 'No water level readings in this period.', meanIs: 'Mean {v}', limitAt: 'Limit {v}', hwTag: 'High', lwTag: 'Low', healthTitle: 'Node health', batIs: 'Battery {v}', aboutTitle: 'Station and equipment',
     locale: 'en-GB',
     pageTitle: 'Low-Cost Tide Measurement System Based on Integrated Arduino Sensors',
     title: 'Low-Cost Tide Measurement System Based on Integrated Arduino Sensors',
     subtitle: 'Geomatic Surveying Science, UiTM Shah Alam',
     live: 'LIVE', 
     
-    map: 'Choose on the map', mapBtnTitle: 'Choose a station from the map', themeTitle: 'Dark / light theme',
+    map: 'Station Map', mapBtnTitle: 'Choose a station from the map', themeTitle: 'Dark / light theme',
     exportCsv: 'Download CSV', exportCsvTitle: 'Download data as CSV', refresh: 'Refresh', loading: 'Loading…',
     quickZoom: 'Quick zoom', p1h: '1h', p3h: '3h', p6h: '6h', p12h: '12h', p24h: '24h',
     p7d: '7d', p15d: '15d', p30d: '30d', pToday: 'Today', pAll: 'All',
@@ -3244,8 +3079,8 @@ const I18N = {
     calPickStart: 'Pick a start date', calPickEnd: 'Pick an end date',
     calPickAgain: 'Pick a new start date', calFrom: 'From', calTo: 'To',
     calClear: 'Clear', calDone: 'Done',
-    mapPick: 'Select a Station — click an icon for details', close: 'Close',
-    mapLatest: 'Latest Level', mapStatus: 'Status', mapCoords: 'Coordinates', mapType: 'Type', mapCode: 'Error Code', mapView: 'View Station Data',
+    close: 'Close',
+    
     stationsReal: 'Live station', stationsDemo: 'Demo stations ({n})', 
     more: 'More', legendAnom: 'Unusual readings', legendModel: 'Tide model', legendUsLine: 'Ultrasonic', offScale: '{n} readings fall far outside this scale and are not shown.', anomToggleTitle: 'Sudden jumps, or values far from the rest', 
     stActive: 'Active', stWarning: 'Warning', stOffline: 'Offline', stLoading: 'Loading…',

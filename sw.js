@@ -10,7 +10,7 @@
  *   • Only successful (res.ok) responses are ever cached — a 500 page or a
  *     captive-portal login must not become the stored app shell.
  */
-const CACHE = 'kabstar-v10';   // v10: modern and classic designs, one offline copy per page
+const CACHE = 'kabstar-v11';   // v11: shared header buttons, station map in the modern design
 
 // Local files the offline experience genuinely needs. addAll() is atomic and
 // its failure REJECTS the install, so a bad install can never wipe the
@@ -20,8 +20,10 @@ const LOCAL_SHELL = [
   './index.html',
   './styles.css',
   './app.js',
+  './map.js',
   './design.js',
   './classic.html',
+  './css/header.css',
   './css/tokens.css',
   './css/base.css',
   './css/layout.css',

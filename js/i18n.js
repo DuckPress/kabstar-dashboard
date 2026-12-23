@@ -18,7 +18,7 @@ export const I18N = {
     subtitle: 'Sains Ukur Geomatik UiTM Shah Alam',
     live: 'LANGSUNG', liveStale: 'LAMBAT', liveOffline: 'LUAR TALIAN',
     liveOfflineTitle: 'Stesen sebenar luar talian — tiada data baharu', liveStaleTitle: 'Bacaan terakhir lambat',
-    designModern: 'Reka bentuk moden', designTitle: 'Tukar ke reka bentuk moden', levelOld: 'Bacaan sah terakhir: {when}',
+    designName: 'Moden', designTitle: 'Tukar ke reka bentuk moden', levelOld: 'Bacaan sah terakhir: {when}',
     map: 'Peta Stesen', mapBtnTitle: 'Pilih Stesen dari Peta', themeTitle: 'Tema Gelap/Cerah',
     exportCsv: 'Eksport CSV', exportCsvTitle: 'Muat turun data sebagai CSV', refresh: 'Muat Semula', loading: 'Memuatkan…',
     // time window
@@ -118,7 +118,7 @@ export const I18N = {
     subtitle: 'Geomatic Surveying Science, UiTM Shah Alam',
     live: 'LIVE', liveStale: 'STALE', liveOffline: 'OFFLINE',
     liveOfflineTitle: 'Real station offline — no new data', liveStaleTitle: 'Last reading is late',
-    designModern: 'Modern design', designTitle: 'Switch to the modern design', levelOld: 'Last valid reading: {when}',
+    designName: 'Modern', designTitle: 'Switch to the modern design', levelOld: 'Last valid reading: {when}',
     map: 'Station Map', mapBtnTitle: 'Choose a station from the map', themeTitle: 'Dark / light theme',
     exportCsv: 'Export CSV', exportCsvTitle: 'Download data as CSV', refresh: 'Refresh', loading: 'Loading…',
     quickZoom: 'Quick zoom', p1h: '1h', p3h: '3h', p6h: '6h', p12h: '12h', p24h: '24h',

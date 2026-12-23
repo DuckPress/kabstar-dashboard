@@ -1,27 +1,6 @@
 /* Small reusable pieces used all over the page: top-bar buttons, pills,
    text helpers and the sidebar scrollbar. */
 
-/* ─── Reusable component classes (replace scattered inline styles) ─── */
-.topbar-btn {
-  background: rgba(255,255,255,0.10);
-  border: 1px solid rgba(255,255,255,0.18);
-  color: #fff;
-  border-radius: 8px;
-  padding: 7px 13px;
-  font-family: inherit;
-  font-size: 12px;
-  font-weight: 600;
-  line-height: 1;
-  cursor: pointer;
-  display: flex;
-  align-items: center;
-  gap: 7px;
-  white-space: nowrap;
-  transition: background 0.18s;
-}
-.topbar-btn:hover { background: rgba(255,255,255,0.18); }
-.topbar-btn.icon-only { padding: 7px 10px; font-size: 14px; }
-
 .sim-banner {
   display: none;
   align-items: center;

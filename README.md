@@ -12,10 +12,12 @@ Visitors can switch between two designs, and the browser remembers the choice (`
 
 | Design | Files |
 |---|---|
-| **Modern** (shown first) | `index.html`, `app.js`, `styles.css` |
+| **Modern** (shown first) | `index.html`, `app.js`, `map.js` (the station map), `styles.css` |
 | **Classic** (KAB STAR) | `classic.html`, everything in `css/` and `js/` |
 
 Add `?design=modern` or `?design=classic` to a link to choose one. Both read the same Sheet and must show the same figures: **a change to a calculation has to be made in both** `app.js` and the matching file in `js/`.
+
+The buttons at the top right (map, design, theme, language) are shared: their order and size are in `css/header.css`, so they stay in the same place in both designs.
 
 ## Running it
 
@@ -64,6 +66,7 @@ Every refresh follows the same path:
 | `calendar.css` | The date-range calendar pop-up. |
 | `panels.css` | Info tabs, sensor list, connection panel. |
 | `map.css` | The station maps and their markers and pop-ups. |
+| `header.css` | The top-right buttons, shared with the modern design. |
 | `responsive.css` | Tablet and phone adjustments (last, so they override the desktop styles). |
 
 ### js/ (classic design)
