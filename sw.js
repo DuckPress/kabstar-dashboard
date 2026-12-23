@@ -10,7 +10,7 @@
  *   • Only successful (res.ok) responses are ever cached — a 500 page or a
  *     captive-portal login must not become the stored app shell.
  */
-const CACHE = 'kabstar-v11';   // v11: shared header buttons, station map in the modern design
+const CACHE = 'kabstar-v12';   // v12: new logo and icons
 
 // Local files the offline experience genuinely needs. addAll() is atomic and
 // its failure REJECTS the install, so a bad install can never wipe the
@@ -63,6 +63,7 @@ const LOCAL_SHELL = [
   './js/ui/time-window.js',
   './manifest.webmanifest',
   './apple-touch-icon.png',
+  './logo.svg',
 ];
 
 // CDN libraries — pre-cache best-effort. A flaky CDN shouldn't block install;

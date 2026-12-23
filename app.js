@@ -2003,7 +2003,9 @@ function stationState(s, isReal) {
 /** The left column: is it live, how high is the water, which way is it going, and the last 24 hours. */
 function renderNow(s, isReal, k) {
   const el = id => document.getElementById(id);
-  el('main-station-name').textContent = el('picker-name').textContent = stationDisplayName(s);
+  const full = stationDisplayName(s), cut = full.indexOf(':');
+  el('main-station-name').textContent = full;
+  el('picker-name').innerHTML = cut < 0 ? full : `${full.slice(0, cut)}<span>${full.slice(cut)}</span>`;   // phones show only "Station 1"
   el('main-station-meta').textContent = s.location;
   el('picker-dot').className = 'dot ' + (isReal ? s.sysStatus : '');
 

@@ -112,7 +112,8 @@ Every refresh follows the same path:
 |---|---|
 | `design.js` | Opens the design the visitor chose and wires the switch buttons. |
 | `sw.js` | Service worker: caches both designs and the libraries so it still opens offline. Bump `CACHE` when you add, rename or remove a file, and list it in `LOCAL_SHELL`. |
-| `manifest.webmanifest`, `apple-touch-icon.png` | "Add to Home Screen" name and icon. |
+| `logo.svg` | The system's logo, used in both headers and as the browser-tab icon. |
+| `manifest.webmanifest`, `apple-touch-icon.png`, `icon-512.png` | "Add to Home Screen" name and icons. |
 | `KAB-STAR-dashboard.html` | The one-file copy of the classic design: double-click it to see the dashboard without a server (generated; don't edit by hand). |
 | `tools/build_single_file.py` | Rebuilds the one-file copy from `css/` and `js/` (Python 3, no extra packages). |
 
