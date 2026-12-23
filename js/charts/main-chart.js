@@ -9,7 +9,7 @@ import { lttbIndices } from '../analysis/downsample.js';
 import { chartTheme, gapSpanMs, mytMs, timeAxisX } from './theme.js';
 import { attachDragSelect } from './drag-select.js';
 import { updateDashboard } from '../ui/dashboard.js';
-import { fmtTsLong } from '../ui/time-window.js';
+import { customWindow, fmtTsLong } from '../ui/time-window.js';
 
 // Anomaly flags for the CURRENTLY rendered main-chart data. Module-level (not
 // a render-time closure) because the chart's tooltip callbacks are created
@@ -185,7 +185,7 @@ export function renderMainChart(labels, values, mean, prediction, timestamps, us
     ds[3].data = pts(usSeries);
     ds[3].spanGaps = spanGaps;
     ds[3].hidden = !hasUs;
-    state.mainChart.options.scales.x = timeAxisX(xs, labels, th);
+    state.mainChart.options.scales.x = timeAxisX(xs, labels, th, customWindow());
     state.mainChart.options.scales.y.min = yRange.min;
     state.mainChart.options.scales.y.max = yRange.max;
     state.mainChart.options.plugins.annotation = { annotations };
@@ -308,7 +308,7 @@ export function renderMainChart(labels, values, mean, prediction, timestamps, us
         },
       },
       scales: {
-        x: timeAxisX(xs, labels, th),
+        x: timeAxisX(xs, labels, th, customWindow()),
         y: {
           min: yRange.min,
           max: yRange.max,

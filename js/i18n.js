@@ -78,6 +78,7 @@ export const I18N = {
     updatedSrc: ' · Nod',
     // charts
     chartTitle: 'Graf Pasang Surut', chartSubUnit: 'FinalReading_m (meter)', legendLevel: 'Paras Air (Bacaan Akhir)', legendAvg: 'Purata (Dikira)',
+    touchHint: 'Cubit untuk zum, leret untuk bergerak',
     dragHint: 'Seret pada graf untuk zum kawasan', dsLevel: 'Bacaan Akhir (m)', dsAvg: 'Purata', dsForecast: 'Model harmonik (padanan)',
     ttAnom: ' ⚠ Anomali', ttLevel: 'Bacaan Akhir', ttAvg: 'Purata', ttForecast: 'Model',
     ptsWord: 'titik', aggMeans: 'purata {m} min', longLoading: 'memuatkan tetingkap panjang…',
@@ -171,6 +172,7 @@ export const I18N = {
     tempStale: 'Stale reading — not the current temperature', humidHigh: 'High humidity', humidLow: 'Low humidity', humidNone: 'No humidity data',
     updatedSrc: ' · Node',
     chartTitle: 'Tide Chart', chartSubUnit: 'FinalReading_m (metres)', legendLevel: 'Water Level (Final Reading)', legendAvg: 'Mean (Computed)',
+    touchHint: 'Pinch to zoom, swipe to move',
     dragHint: 'Drag on the chart to zoom into a region', dsLevel: 'Final Reading (m)', dsAvg: 'Mean', dsForecast: 'Harmonic model (fit)',
     ttAnom: ' ⚠ Anomaly', ttLevel: 'Final Reading', ttAvg: 'Mean', ttForecast: 'Model',
     ptsWord: 'pts', aggMeans: '{m}-min means', longLoading: 'loading long window…',

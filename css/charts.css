@@ -489,3 +489,8 @@
 .env-chart-grid > .chart-card { margin-bottom: 0; }
 
 .chart-drag-hint .hint-icon { display: inline; vertical-align: middle; margin-right: 3px; }
+
+/* touch screens: the page scrolls up and down, the chart gets everything else (touch-zoom.js). !important: a chart library sets it inline */
+#mainChart { touch-action: pan-y !important; -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
+.by-touch { display: none; }
+@media (hover: none) and (pointer: coarse) { .by-mouse { display: none; } .by-touch { display: inline; } }

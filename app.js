@@ -973,10 +973,10 @@ function fmtAxisTime(ms, spanMs) {
  * boundaries (built in afterBuildTicks), labelled by fmtAxisTime. With xs = null
  * (no usable timestamps) it falls back to the point index and its label.
  */
-function timeAxisX(xs, labels, theme) {
+function timeAxisX(xs, labels, theme, win) {
   const timed = !!xs;
-  const min = timed ? xs[0] : 0;
-  const max = timed ? xs[xs.length - 1] : Math.max(0, labels.length - 1);
+  const min = timed ? (win ? win[0] : xs[0]) : 0;
+  const max = timed ? (win ? win[1] : xs[xs.length - 1]) : Math.max(0, labels.length - 1);
   const span = Math.max(1, max - min);
   const maxTicks = window.innerWidth < 600 ? 5 : 10;
   return {
@@ -1098,7 +1098,7 @@ function renderMainChart(labels, values, mean, prediction, timestamps, usValues)
     ds[3].data = pts(usSeries);
     ds[3].spanGaps = spanGaps;
     ds[3].hidden = !hasUs || !g_show.us;
-    mainChartInstance.options.scales.x = timeAxisX(xs, labels, th);
+    mainChartInstance.options.scales.x = timeAxisX(xs, labels, th, customWindow());
     mainChartInstance.options.scales.y.min = yRange.min;
     mainChartInstance.options.scales.y.max = yRange.max;
     mainChartInstance.options.plugins.annotation = { annotations };
@@ -1221,7 +1221,7 @@ function renderMainChart(labels, values, mean, prediction, timestamps, usValues)
         },
       },
       scales: {
-        x: timeAxisX(xs, labels, th),
+        x: timeAxisX(xs, labels, th, customWindow()),
         y: {
           min: yRange.min,
           max: yRange.max,
@@ -2323,6 +2323,22 @@ function fmtDuration(ms) {
 
 function activeSeries()   { return (allData && allData[activeStation]) ? allData[activeStation] : null; }
 function activeTotalPts() { const d = activeSeries(); return (d && d.values) ? d.values.length : 144; }
+/** Every loaded reading of the active station, oldest first: long-window means, then the raw readings. */
+function zoomSeries() {
+  const d = activeSeries(), L = longSeriesFor(activeStation), out = [];
+  if (!d || !d.timestamps) return out;
+  const add = (s, keep) => s.timestamps.forEach((t, i) => { const x = mytMs(t), y = s.values[i]; if (!isNaN(x) && keep(t)) out.push({ x, y: y === undefined ? null : y }); });
+  if (L) add(L, t => t < d.timestamps[0]);
+  add(d, () => true);
+  return out;
+}
+/** The chosen custom range as [from, to] in ms, kept inside the loaded readings; null for a preset. */
+function customWindow() {
+  const f = chartFilter; if (f.preset || !f.dtFrom || !f.dtTo) return null;
+  const all = zoomSeries(); if (!all.length) return null;
+  const a = Math.max(mytMs(f.dtFrom), all[0].x), b = Math.min(mytMs(f.dtTo) + 59999, all[all.length - 1].x);
+  return b > a ? [a, b] : null;
+}
 /** Newest timestamp of the active station, or null. */
 function windowAnchorTs() {
   const d = activeSeries(); if (!d) return null;
@@ -2796,36 +2812,12 @@ function attachDragSelect() {
     }
   });
 
-  // Touch support (mobile)
-  canvas.addEventListener('touchstart', (e) => {
-    const ca = getChartArea();
-    if (!ca) return;
-    const touch = e.touches[0];
-    const px = getCanvasRelativeX(canvas, touch.clientX);
-    if (px < ca.left || px > ca.right) return;
-    dragState.active   = true;
-    dragState.startX   = px;
-    dragState.endX     = px;
-    dragState.startIdx = xPixelToDataIndex(px);
-  }, { passive: true });
-
-  canvas.addEventListener('touchmove', (e) => {
-    if (!dragState.active) return;
-    const touch = e.touches[0];
-    const px = getCanvasRelativeX(canvas, touch.clientX);
-    dragState.endX = px;
-    showOverlay(dragState.startX, dragState.endX);
-  }, { passive: true });
-
-  canvas.addEventListener('touchend', (e) => {
-    if (!dragState.active) return;
-    dragState.active = false;
-    const touch = e.changedTouches[0];
-    const px = getCanvasRelativeX(canvas, touch.clientX);
-    dragState.endIdx = xPixelToDataIndex(px);
-    hideOverlay();
-    const dist = Math.abs(px - dragState.startX);
-    if (dist > 8) applyDragZoom(dragState.startIdx, dragState.endIdx);
+  // Touch: pinch and swipe, shared by both designs (touch-zoom.js)
+  const stamp = ms => new Date(ms + MYT_OFFSET_MS).toISOString().slice(0, 16);
+  touchZoom(canvas, {
+    chart: () => mainChartInstance, series: zoomSeries, zoomed: () => !!customWindow(),
+    axis: (a, b) => timeAxisX([a, b], [], chartTheme(), [a, b]),
+    done: (a, b) => { clearSelectionBar(); if (a === undefined) applyChartFilter(); else applyCustomRange(stamp(a), stamp(b)); },
   });
 }
 
@@ -3028,6 +3020,7 @@ const I18N = {
     
     // charts
     chartTitle: 'Paras air', legendAvg: 'Purata',
+    touchHint: 'Cubit untuk zum, leret untuk bergerak',
     dragHint: 'Seret pada graf untuk zum', dsLevel: 'Paras air (m)', dsAvg: 'Purata', dsForecast: 'Model harmonik (padanan)',
     ttAnom: ' (luar biasa)', ttLevel: 'Paras air', ttAvg: 'Purata', ttForecast: 'Model',
     ptsWord: 'bacaan', aggMeans: 'purata {m} min', longLoading: 'memuatkan tetingkap panjang…',
@@ -3120,6 +3113,7 @@ const I18N = {
     
     
     chartTitle: 'Water level', legendAvg: 'Mean',
+    touchHint: 'Pinch to zoom, swipe to move',
     dragHint: 'Drag across the chart to zoom', dsLevel: 'Water level (m)', dsAvg: 'Mean', dsForecast: 'Harmonic model (fit)',
     ttAnom: ' (unusual)', ttLevel: 'Water level', ttAvg: 'Mean', ttForecast: 'Model',
     ptsWord: 'readings', aggMeans: '{m}-min means', longLoading: 'loading long window…',

@@ -2,7 +2,9 @@
    statistics bar and the zoom-out button. */
 
 import { state } from '../state.js';
-import { DEFAULT_PRESET, applyChartFilter, applyCustomRange, applyPreset } from '../ui/time-window.js';
+import { MYT_OFFSET_MS } from '../config.js';
+import { chartTheme, timeAxisX } from './theme.js';
+import { DEFAULT_PRESET, applyChartFilter, applyCustomRange, applyPreset, clearSelectionBar, customWindow, zoomSeries } from '../ui/time-window.js';
 import { calClose } from '../ui/calendar.js';
 
 /* ═══════════════════════════════════════════════════
@@ -209,36 +211,12 @@ export function attachDragSelect() {
     }
   });
 
-  // Touch support (mobile)
-  canvas.addEventListener('touchstart', (e) => {
-    const ca = getChartArea();
-    if (!ca) return;
-    const touch = e.touches[0];
-    const px = getCanvasRelativeX(canvas, touch.clientX);
-    if (px < ca.left || px > ca.right) return;
-    dragState.active   = true;
-    dragState.startX   = px;
-    dragState.endX     = px;
-    dragState.startIdx = xPixelToDataIndex(px);
-  }, { passive: true });
-
-  canvas.addEventListener('touchmove', (e) => {
-    if (!dragState.active) return;
-    const touch = e.touches[0];
-    const px = getCanvasRelativeX(canvas, touch.clientX);
-    dragState.endX = px;
-    showOverlay(dragState.startX, dragState.endX);
-  }, { passive: true });
-
-  canvas.addEventListener('touchend', (e) => {
-    if (!dragState.active) return;
-    dragState.active = false;
-    const touch = e.changedTouches[0];
-    const px = getCanvasRelativeX(canvas, touch.clientX);
-    dragState.endIdx = xPixelToDataIndex(px);
-    hideOverlay();
-    const dist = Math.abs(px - dragState.startX);
-    if (dist > 8) applyDragZoom(dragState.startIdx, dragState.endIdx);
+  // Touch: pinch and swipe, shared by both designs (touch-zoom.js)
+  const stamp = ms => new Date(ms + MYT_OFFSET_MS).toISOString().slice(0, 16);
+  touchZoom(canvas, {
+    chart: () => state.mainChart, series: zoomSeries, zoomed: () => !!customWindow(),
+    axis: (a, b) => timeAxisX([a, b], [], chartTheme(), [a, b]),
+    done: (a, b) => { clearSelectionBar(); if (a === undefined) applyChartFilter(); else applyCustomRange(stamp(a), stamp(b)); },
   });
 }
 

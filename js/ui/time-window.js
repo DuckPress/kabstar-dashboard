@@ -4,6 +4,7 @@
 import { state } from '../state.js';
 import { STATIONS } from '../config.js';
 import { T } from '../i18n.js';
+import { mytMs } from '../charts/theme.js';
 import { longHistory, longSeriesFor, windowNeedsLong } from '../data/long-history.js';
 import { updateDashboard } from './dashboard.js';
 import { CAL, calClose, calRender, calUpdateLabel } from './calendar.js';
@@ -57,6 +58,22 @@ function fmtDuration(ms) {
 
 export function activeSeries()   { return (state.allData && state.allData[state.activeStation]) ? state.allData[state.activeStation] : null; }
 function activeTotalPts() { const d = activeSeries(); return (d && d.values) ? d.values.length : 144; }
+/** Every loaded reading of the active station, oldest first: long-window means, then the raw readings. */
+export function zoomSeries() {
+  const d = activeSeries(), L = longSeriesFor(state.activeStation), out = [];
+  if (!d || !d.timestamps) return out;
+  const add = (s, keep) => s.timestamps.forEach((t, i) => { const x = mytMs(t), y = s.values[i]; if (!isNaN(x) && keep(t)) out.push({ x, y: y === undefined ? null : y }); });
+  if (L) add(L, t => t < d.timestamps[0]);
+  add(d, () => true);
+  return out;
+}
+/** The chosen custom range as [from, to] in ms, kept inside the loaded readings; null for a preset. */
+export function customWindow() {
+  const f = state.chartFilter; if (f.preset || !f.dtFrom || !f.dtTo) return null;
+  const all = zoomSeries(); if (!all.length) return null;
+  const a = Math.max(mytMs(f.dtFrom), all[0].x), b = Math.min(mytMs(f.dtTo) + 59999, all[all.length - 1].x);
+  return b > a ? [a, b] : null;
+}
 /** Newest timestamp of the active station, or null. */
 function windowAnchorTs() {
   const d = activeSeries(); if (!d) return null;
@@ -136,7 +153,7 @@ export function updateWindowSpan(filtTimestamps, shownPts, aggS) {
                    (dur ? ` · ${dur}` : '') + ` · ${shownPts} ${T('ptsWord')}` + note;
 }
 
-function clearSelectionBar() {
+export function clearSelectionBar() {
   const selBar = document.getElementById('chart-selection-bar'); if (selBar) selBar.classList.remove('visible');
   const hint = document.getElementById('chart-drag-hint');      if (hint)   hint.style.opacity = '1';
 }

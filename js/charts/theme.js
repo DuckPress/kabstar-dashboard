@@ -44,10 +44,10 @@ function fmtAxisTime(ms, spanMs) {
  * boundaries (built in afterBuildTicks), labelled by fmtAxisTime. With xs = null
  * (no usable timestamps) it falls back to the point index and its label.
  */
-export function timeAxisX(xs, labels, theme) {
+export function timeAxisX(xs, labels, theme, win) {
   const timed = !!xs;
-  const min = timed ? xs[0] : 0;
-  const max = timed ? xs[xs.length - 1] : Math.max(0, labels.length - 1);
+  const min = timed ? (win ? win[0] : xs[0]) : 0;
+  const max = timed ? (win ? win[1] : xs[xs.length - 1]) : Math.max(0, labels.length - 1);
   const span = Math.max(1, max - min);
   const maxTicks = window.innerWidth < 600 ? 5 : 10;
   return {

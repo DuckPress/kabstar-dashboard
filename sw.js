@@ -10,7 +10,7 @@
  *   • Only successful (res.ok) responses are ever cached — a 500 page or a
  *     captive-portal login must not become the stored app shell.
  */
-const CACHE = 'kabstar-v12';   // v12: new logo and icons
+const CACHE = 'kabstar-v13';   // v13: pinch to zoom on touch screens
 
 // Local files the offline experience genuinely needs. addAll() is atomic and
 // its failure REJECTS the install, so a bad install can never wipe the
@@ -22,6 +22,7 @@ const LOCAL_SHELL = [
   './app.js',
   './map.js',
   './design.js',
+  './touch-zoom.js',
   './classic.html',
   './css/header.css',
   './css/tokens.css',

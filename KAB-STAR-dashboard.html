@@ -1344,6 +1344,11 @@ html, body {
 
 .chart-drag-hint .hint-icon { display: inline; vertical-align: middle; margin-right: 3px; }
 
+/* touch screens: the page scrolls up and down, the chart gets everything else (touch-zoom.js). !important: a chart library sets it inline */
+#mainChart { touch-action: pan-y !important; -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
+.by-touch { display: none; }
+@media (hover: none) and (pointer: coarse) { .by-mouse { display: none; } .by-touch { display: inline; } }
+
 /* ── css/calendar.css ── */
 /* The date-range calendar pop-up and the time-window summary line. */
 
@@ -2507,7 +2512,7 @@ html, body {
         <div id="select-overlay"></div>
         <div class="chart-drag-hint" id="chart-drag-hint">
           <svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" class="hint-icon"><path d="M5 9l-3 3 3 3M9 5l3-3 3 3M15 19l-3 3-3-3M19 9l3 3-3 3M2 12h20M12 2v20"/></svg>
-          <span data-i18n="dragHint">Seret pada graf untuk zum kawasan</span>
+          <span class="by-mouse" data-i18n="dragHint">Seret pada graf untuk zum kawasan</span><span class="by-touch" data-i18n="touchHint"></span>
         </div>
       </div>
 
@@ -2811,6 +2816,60 @@ html, body {
 </footer>
 
 <!-- The app: main.js imports every other file in js/ -->
+<script>
+/* Touch control of the water-level chart, shared by BOTH designs (phones and tablets only; the mouse keeps drag-to-zoom).
+     two fingers: pinch to zoom in or out, around the point between them
+     one finger sideways: move through time, once zoomed in
+     one finger up or down: scrolls the page (CSS touch-action: pan-y)
+   The chart follows the fingers; the rest of the page is redrawn once, when they lift.
+   o.chart()  the Chart.js chart          o.series()    every loaded reading, [{x: ms, y: m}], oldest first
+   o.zoomed() is a custom range showing?  o.axis(a, b)  x-axis settings for a window
+   o.done(a, b)  use this window; with no arguments, redraw the old one */
+function touchZoom(canvas, o) {
+  let g = null, frame = 0;
+  const at = (t) => t.clientX - canvas.getBoundingClientRect().left;
+  const apart = (e) => Math.max(40, Math.hypot(e.touches[0].clientX - e.touches[1].clientX, e.touches[0].clientY - e.touches[1].clientY));   // 40 px floor: fingers almost touching must not jump the zoom
+  const middle = (e) => (at(e.touches[0]) + at(e.touches[1])) / 2;
+
+  function begin(mode, px, dist) {
+    const c = o.chart(), all = o.series(); if (!c || all.length < 2) return;
+    const x = c.scales.x, gaps = all.slice(1).map((p, i) => p.x - all[i].x).sort((a, b) => a - b);
+    g = { mode, dist, a: x.min, b: x.max, from: x.min, to: x.max, left: c.chartArea.left, wide: c.chartArea.width,
+          first: all[0].x, last: all[all.length - 1].x, least: Math.max(10 * 60000, 4 * gaps[gaps.length >> 1]), all };
+    g.under = g.a + (px - g.left) / g.wide * (g.b - g.a);        // the moment under the fingers stays under them
+    const d = c.data.datasets[0]; d.data = all; d.pointRadius = 0;  // the neighbouring readings slide into view
+    c.options.plugins.tooltip.enabled = false; c.setActiveElements([]); c.tooltip.setActiveElements([], { x: 0, y: 0 });
+  }
+  function follow(px, scale) {
+    const most = g.last - g.first, span = Math.min(most, Math.max(Math.min(g.least, most), (g.b - g.a) / scale));
+    g.from = Math.min(g.last - span, Math.max(g.first, g.under - (px - g.left) / g.wide * span)); g.to = g.from + span;
+    if (!frame) frame = requestAnimationFrame(() => { frame = 0; if (!g || !g.all) return; const c = o.chart(); c.options.scales.x = o.axis(g.from, g.to); c.update('none'); });
+  }
+  function end() {
+    const was = g; g = null; if (!was || !was.all) return;
+    const c = o.chart(), moved = Math.abs(was.from - was.a) + Math.abs(was.to - was.b) > (was.b - was.a) * 0.02;
+    const read = was.all.filter(p => p.x >= was.from && p.x <= was.to && p.y !== null).length;
+    c.options.plugins.tooltip.enabled = true; c.options.animation = false;
+    if (moved && read > 1) o.done(was.from, was.to); else o.done();      // an empty stretch springs back
+    c.options.animation = {};
+  }
+
+  canvas.addEventListener('touchstart', (e) => {
+    if (e.touches.length === 2) { end(); begin('pinch', middle(e), apart(e)); }
+    else if (e.touches.length === 1) g = { mode: 'wait', x: at(e.touches[0]), y: e.touches[0].clientY };
+    else end();
+  }, { passive: true });
+  canvas.addEventListener('touchmove', (e) => {
+    if (!g) return;
+    if (g.mode === 'pinch' && e.touches.length === 2) { if (e.cancelable) e.preventDefault(); follow(middle(e), apart(e) / g.dist); return; }
+    const px = at(e.touches[0]);
+    if (g.mode === 'wait' && o.zoomed() && Math.abs(px - g.x) > 12 && Math.abs(px - g.x) > 1.5 * Math.abs(e.touches[0].clientY - g.y)) begin('move', px);
+    if (g && g.mode === 'move') { if (e.cancelable) e.preventDefault(); follow(px, 1); }
+  }, { passive: false });
+  canvas.addEventListener('touchend', end);          // after a pinch, the finger still down does nothing until it lifts
+  canvas.addEventListener('touchcancel', end);
+}
+</script>
 <script>window.KAB_SINGLE_FILE = true;</script>
 <script>
 (function () {
@@ -2953,10 +3012,10 @@ function fmtAxisTime(ms, spanMs) {
  * boundaries (built in afterBuildTicks), labelled by fmtAxisTime. With xs = null
  * (no usable timestamps) it falls back to the point index and its label.
  */
-function timeAxisX(xs, labels, theme) {
+function timeAxisX(xs, labels, theme, win) {
   const timed = !!xs;
-  const min = timed ? xs[0] : 0;
-  const max = timed ? xs[xs.length - 1] : Math.max(0, labels.length - 1);
+  const min = timed ? (win ? win[0] : xs[0]) : 0;
+  const max = timed ? (win ? win[1] : xs[xs.length - 1]) : Math.max(0, labels.length - 1);
   const span = Math.max(1, max - min);
   const maxTicks = window.innerWidth < 600 ? 5 : 10;
   return {
@@ -3647,6 +3706,22 @@ function fmtDuration(ms) {
 
 function activeSeries()   { return (state.allData && state.allData[state.activeStation]) ? state.allData[state.activeStation] : null; }
 function activeTotalPts() { const d = activeSeries(); return (d && d.values) ? d.values.length : 144; }
+/** Every loaded reading of the active station, oldest first: long-window means, then the raw readings. */
+function zoomSeries() {
+  const d = activeSeries(), L = longSeriesFor(state.activeStation), out = [];
+  if (!d || !d.timestamps) return out;
+  const add = (s, keep) => s.timestamps.forEach((t, i) => { const x = mytMs(t), y = s.values[i]; if (!isNaN(x) && keep(t)) out.push({ x, y: y === undefined ? null : y }); });
+  if (L) add(L, t => t < d.timestamps[0]);
+  add(d, () => true);
+  return out;
+}
+/** The chosen custom range as [from, to] in ms, kept inside the loaded readings; null for a preset. */
+function customWindow() {
+  const f = state.chartFilter; if (f.preset || !f.dtFrom || !f.dtTo) return null;
+  const all = zoomSeries(); if (!all.length) return null;
+  const a = Math.max(mytMs(f.dtFrom), all[0].x), b = Math.min(mytMs(f.dtTo) + 59999, all[all.length - 1].x);
+  return b > a ? [a, b] : null;
+}
 /** Newest timestamp of the active station, or null. */
 function windowAnchorTs() {
   const d = activeSeries(); if (!d) return null;
@@ -4637,36 +4712,12 @@ function attachDragSelect() {
     }
   });
 
-  // Touch support (mobile)
-  canvas.addEventListener('touchstart', (e) => {
-    const ca = getChartArea();
-    if (!ca) return;
-    const touch = e.touches[0];
-    const px = getCanvasRelativeX(canvas, touch.clientX);
-    if (px < ca.left || px > ca.right) return;
-    dragState.active   = true;
-    dragState.startX   = px;
-    dragState.endX     = px;
-    dragState.startIdx = xPixelToDataIndex(px);
-  }, { passive: true });
-
-  canvas.addEventListener('touchmove', (e) => {
-    if (!dragState.active) return;
-    const touch = e.touches[0];
-    const px = getCanvasRelativeX(canvas, touch.clientX);
-    dragState.endX = px;
-    showOverlay(dragState.startX, dragState.endX);
-  }, { passive: true });
-
-  canvas.addEventListener('touchend', (e) => {
-    if (!dragState.active) return;
-    dragState.active = false;
-    const touch = e.changedTouches[0];
-    const px = getCanvasRelativeX(canvas, touch.clientX);
-    dragState.endIdx = xPixelToDataIndex(px);
-    hideOverlay();
-    const dist = Math.abs(px - dragState.startX);
-    if (dist > 8) applyDragZoom(dragState.startIdx, dragState.endIdx);
+  // Touch: pinch and swipe, shared by both designs (touch-zoom.js)
+  const stamp = ms => new Date(ms + MYT_OFFSET_MS).toISOString().slice(0, 16);
+  touchZoom(canvas, {
+    chart: () => state.mainChart, series: zoomSeries, zoomed: () => !!customWindow(),
+    axis: (a, b) => timeAxisX([a, b], [], chartTheme(), [a, b]),
+    done: (a, b) => { clearSelectionBar(); if (a === undefined) applyChartFilter(); else applyCustomRange(stamp(a), stamp(b)); },
   });
 }
 
@@ -4873,7 +4924,7 @@ function renderMainChart(labels, values, mean, prediction, timestamps, usValues)
     ds[3].data = pts(usSeries);
     ds[3].spanGaps = spanGaps;
     ds[3].hidden = !hasUs;
-    state.mainChart.options.scales.x = timeAxisX(xs, labels, th);
+    state.mainChart.options.scales.x = timeAxisX(xs, labels, th, customWindow());
     state.mainChart.options.scales.y.min = yRange.min;
     state.mainChart.options.scales.y.max = yRange.max;
     state.mainChart.options.plugins.annotation = { annotations };
@@ -4996,7 +5047,7 @@ function renderMainChart(labels, values, mean, prediction, timestamps, usValues)
         },
       },
       scales: {
-        x: timeAxisX(xs, labels, th),
+        x: timeAxisX(xs, labels, th, customWindow()),
         y: {
           min: yRange.min,
           max: yRange.max,
@@ -6236,6 +6287,7 @@ const I18N = {
     updatedSrc: ' · Nod',
     // charts
     chartTitle: 'Graf Pasang Surut', chartSubUnit: 'FinalReading_m (meter)', legendLevel: 'Paras Air (Bacaan Akhir)', legendAvg: 'Purata (Dikira)',
+    touchHint: 'Cubit untuk zum, leret untuk bergerak',
     dragHint: 'Seret pada graf untuk zum kawasan', dsLevel: 'Bacaan Akhir (m)', dsAvg: 'Purata', dsForecast: 'Model harmonik (padanan)',
     ttAnom: ' ⚠ Anomali', ttLevel: 'Bacaan Akhir', ttAvg: 'Purata', ttForecast: 'Model',
     ptsWord: 'titik', aggMeans: 'purata {m} min', longLoading: 'memuatkan tetingkap panjang…',
@@ -6329,6 +6381,7 @@ const I18N = {
     tempStale: 'Stale reading — not the current temperature', humidHigh: 'High humidity', humidLow: 'Low humidity', humidNone: 'No humidity data',
     updatedSrc: ' · Node',
     chartTitle: 'Tide Chart', chartSubUnit: 'FinalReading_m (metres)', legendLevel: 'Water Level (Final Reading)', legendAvg: 'Mean (Computed)',
+    touchHint: 'Pinch to zoom, swipe to move',
     dragHint: 'Drag on the chart to zoom into a region', dsLevel: 'Final Reading (m)', dsAvg: 'Mean', dsForecast: 'Harmonic model (fit)',
     ttAnom: ' ⚠ Anomaly', ttLevel: 'Final Reading', ttAvg: 'Mean', ttForecast: 'Model',
     ptsWord: 'pts', aggMeans: '{m}-min means', longLoading: 'loading long window…',

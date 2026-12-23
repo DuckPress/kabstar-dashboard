@@ -111,6 +111,7 @@ Every refresh follows the same path:
 | File | Purpose |
 |---|---|
 | `design.js` | Opens the design the visitor chose and wires the switch buttons. |
+| `touch-zoom.js` | Pinch and swipe on the water-level chart, shared by both designs. |
 | `sw.js` | Service worker: caches both designs and the libraries so it still opens offline. Bump `CACHE` when you add, rename or remove a file, and list it in `LOCAL_SHELL`. |
 | `logo.svg` | The system's logo, used in both headers and as the browser-tab icon. |
 | `manifest.webmanifest`, `apple-touch-icon.png`, `icon-512.png` | "Add to Home Screen" name and icons. |

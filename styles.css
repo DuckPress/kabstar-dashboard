@@ -88,7 +88,7 @@ h1 { font-size: 32px; } h2 { font-size: 23px; } h3 { font-size: 19px; }
   #main { padding: 16px 14px 28px; } .hero, .three, .two, .about { grid-template-columns: minmax(0, 1fr); gap: 22px; } .three section:last-child { grid-column: 1; }
   h1 { font-size: 27px; } .state { margin: 10px 0 12px; } #staff { height: 190px; } .level { font-size: 64px; } .panel { margin: 0 -14px; border-radius: 0; border-width: 1px 0; padding: 16px 14px 14px; }
   .chart-wrap { height: 300px; } .bar h2 { flex: 1 0 100%; } .bar-tools { width: 100%; } .zoom-seg { flex: 1 0 100%; justify-content: space-between; } .zoom-seg > button, .zoom-more { flex: 1; } .zoom-seg .zoom-preset-btn, .zoom-more-btn { width: 100%; justify-content: center; min-height: 40px; padding: 0 6px; } .cal-wrap { flex: 1; } .cal-trigger { width: 100%; } .cal-popup { width: min(320px, calc(100vw - 28px)); }
-  .more > summary { flex-wrap: wrap; position: relative; padding: 12px 34px 12px 0; } .more > summary .muted { flex: 1 0 100%; } .more > summary > svg { position: absolute; right: 4px; top: 20px; } #chart-drag-hint { display: none; }
+  .more > summary { flex-wrap: wrap; position: relative; padding: 12px 34px 12px 0; } .more > summary .muted { flex: 1 0 100%; } .more > summary > svg { position: absolute; right: 4px; top: 20px; } #chart-drag-hint .by-mouse { display: none; }
   .hero { display: flex; flex-direction: column; align-items: stretch; gap: 0; } .now { display: contents; } .panel { margin-top: 18px; } .day-title { order: 1; border: 0; padding: 0; } .day { order: 1; }   /* the chart comes before the day's figures */
 }
 @media (max-width: 720px) { #topbar { gap: 6px; padding-left: 10px; } .brand { flex: none; } .topbar-title { display: none; } .mark { width: 28px; height: 28px; } .picker { flex: 1; } #menu-toggle { width: 100%; max-width: 100%; min-height: 38px; padding: 0 5px; gap: 4px; font-size: 14px; } #menu-toggle svg { width: 11px; flex: none; } #picker-name { flex: 1; text-align: left; } #picker-name span { display: none; } }
@@ -404,3 +404,9 @@ h1 { font-size: 32px; } h2 { font-size: 23px; } h3 { font-size: 19px; }
 
 :root[data-theme="dark"] .leaflet-popup-content-wrapper { background: #fff !important; } .map-popup-name { color: #0c2f36; } .map-popup { --text-dark: #0c2226; --text-mid: #2b464b; --text-muted: #4f676b; --gray-50: #f1f6f6; --gray-100: #e6efef; --accent: #0a6b78; --accent-hover: #08545f; }
 .map-popup-status { display:inline-flex; align-items:center; gap:5px; font-size:14px; font-weight:600; } .leaflet-control-attribution { font-size:11px !important; }
+
+/* touch screens: the page scrolls up and down, the chart gets everything else (touch-zoom.js). !important: a chart library sets it inline */
+#mainChart { touch-action: pan-y !important; -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
+.by-touch { display: none; }
+.cal-trigger svg { flex: none; } #cal-label { overflow: hidden; text-overflow: ellipsis; }   /* a long range must not run under Export */
+@media (hover: none) and (pointer: coarse) { .by-mouse { display: none; } .by-touch { display: inline; } }

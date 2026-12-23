@@ -108,11 +108,12 @@ def main():
                         'href="data:image/png;base64,' + icon + '"', 'apple-touch-icon link')
     html = replace_once(html, r'\s*<link rel="manifest" href="manifest\.webmanifest"\s*/?>', '', 'manifest link')
 
+    html = replace_once(html, r'<script src="touch-zoom\.js"></script>', '<script>\n' + read('touch-zoom.js') + '</script>', 'touch-zoom.js script tag')
     logo = 'data:image/svg+xml;base64,' + base64.b64encode(read('logo.svg', 'rb')).decode('ascii')
     html = html.replace('"logo.svg"', '"' + logo + '"')
 
     # Nothing may still point at a file that isn't in the single copy.
-    for local in ('css/', 'design.js', 'js/', 'sw.js', 'manifest.webmanifest', 'apple-touch-icon.png', 'logo.svg'):
+    for local in ('css/', 'design.js', 'js/', 'sw.js', 'manifest.webmanifest', 'apple-touch-icon.png', 'logo.svg', 'touch-zoom.js'):
         if re.search(r'(src|href)="' + re.escape(local), html):
             sys.exit(f'build_single_file: {local} is still referenced')
 

@@ -151,7 +151,7 @@
         <button type="button" class="chip" data-series="us" id="legend-us" aria-pressed="false"><i class="ln us"></i><span data-i18n="legendUsLine"></span></button>
         <button type="button" class="chip" id="legend-anom-toggle" aria-pressed="false" data-i18n-title="anomToggleTitle"><i class="pt"></i><span data-i18n="legendAnom"></span> <span id="legend-anom-count">0</span></button>
         <span class="spacer"></span>
-        <span class="muted" id="chart-drag-hint" data-i18n="dragHint"></span>
+        <span class="muted" id="chart-drag-hint"><span class="by-mouse" data-i18n="dragHint"></span><span class="by-touch" data-i18n="touchHint"></span></span>
         <button class="btn small" id="zoom-reset-inline-btn" type="button" data-i18n="reset" hidden></button>
       </div>
       <p class="muted" id="chart-offscale" role="status" hidden></p>
@@ -193,6 +193,7 @@
 </main>
 
 <footer id="footer"><span data-i18n="title"></span><span>Sains Ukur Geomatik · UiTM Shah Alam · CFAP2206B · 2024289192</span></footer>
+<script src="touch-zoom.js"></script>
 <script src="map.js"></script>
 <script src="app.js"></script>
 </body>
